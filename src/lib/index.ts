@@ -4,6 +4,8 @@ export const ROUTE_PATHS = {
 } as const;
 
 // ── Types ────────────────────────────────────────────────────────────────
+export type VerifyStatus = 'idle' | 'checking' | 'unique' | 'similar' | 'exists' | 'error';
+
 export interface GeneratedTitle {
   id: string;
   title: string;
@@ -11,6 +13,9 @@ export interface GeneratedTitle {
   strategyIcon: string;
   category: string;
   reason: string;
+  verifyStatus: VerifyStatus;
+  verifyDetail?: string;   // 검색에서 발견된 유사 제목
+  verifyCount?: number;    // 유사 영상 수
 }
 
 export interface Strategy {
@@ -23,233 +28,232 @@ export interface Strategy {
 
 // ── Strategy Definitions ─────────────────────────────────────────────────
 export const STRATEGIES: Strategy[] = [
-  {
-    id: 'beneficiary',
-    name: '수혜자 시각',
-    icon: '💰',
-    description: '피해자가 아닌 조용히 돈 번 쪽 시각',
-    color: 'from-yellow-500 to-orange-500',
-  },
-  {
-    id: 'history',
-    name: '역사 비교',
-    icon: '📜',
-    description: '과거 유사 사건과 현재 비교',
-    color: 'from-amber-500 to-yellow-600',
-  },
-  {
-    id: 'myth_bust',
-    name: '통념 뒤집기',
-    icon: '🔄',
-    description: '상식과 반대되는 진실 폭로',
-    color: 'from-pink-500 to-rose-500',
-  },
-  {
-    id: 'everyday',
-    name: '일상 연결',
-    icon: '🏠',
-    description: '거시 경제를 개인 삶에 연결',
-    color: 'from-blue-500 to-cyan-500',
-  },
-  {
-    id: 'meta',
-    name: '메타 인식',
-    icon: '🧠',
-    description: '왜 예측이 틀리는지, 구조적 분석',
-    color: 'from-purple-500 to-violet-500',
-  },
-  {
-    id: 'mechanism',
-    name: '메커니즘 해부',
-    icon: '⚙️',
-    description: '눈에 안 보이는 작동 원리 설명',
-    color: 'from-green-500 to-teal-500',
-  },
-  {
-    id: 'thirdparty',
-    name: '제3자 시각',
-    icon: '🌍',
-    description: '당사자 말고 제3국·외부 시각',
-    color: 'from-indigo-500 to-blue-600',
-  },
-  {
-    id: 'paradox',
-    name: '역설·아이러니',
-    icon: '🎭',
-    description: '싸우면서 협력하는 아이러니 구조',
-    color: 'from-red-500 to-pink-600',
-  },
+  { id: 'beneficiary', name: '수혜자 시각',   icon: '💰', description: '피해자 아닌 조용히 돈 번 쪽', color: 'from-yellow-500 to-orange-500' },
+  { id: 'history',     name: '역사 비교',     icon: '📜', description: '과거 유사 사건과 현재 비교',  color: 'from-amber-500 to-yellow-600' },
+  { id: 'myth_bust',   name: '통념 뒤집기',   icon: '🔄', description: '상식과 반대되는 진실 폭로',  color: 'from-pink-500 to-rose-500'    },
+  { id: 'everyday',   name: '일상 연결',     icon: '🏠', description: '거시경제를 개인 삶에 연결',  color: 'from-blue-500 to-cyan-500'    },
+  { id: 'meta',        name: '메타 인식',     icon: '🧠', description: '예측 실패 구조 분석',       color: 'from-purple-500 to-violet-500'},
+  { id: 'mechanism',   name: '메커니즘 해부', icon: '⚙️', description: '눈에 안 보이는 작동 원리',  color: 'from-green-500 to-teal-500'   },
+  { id: 'thirdparty',  name: '제3자 시각',    icon: '🌍', description: '당사자 말고 제3국 시각',    color: 'from-indigo-500 to-blue-600'  },
+  { id: 'paradox',     name: '역설·아이러니', icon: '🎭', description: '싸우면서 협력하는 구조',    color: 'from-red-500 to-pink-600'     },
 ];
 
-// ── Generation Logic ──────────────────────────────────────────────────────
-interface TitleTemplate {
-  strategy: string;
-  strategyIcon: string;
-  templates: string[];
-  reason: string;
-}
-
-function extractKeywords(input: string): { topic: string; subject: string; verb: string } {
-  const text = input.trim();
-  // 간단 키워드 추출
-  const topic = text.length > 30 ? text.slice(0, 30) + '...' : text;
-  const subject = text.split(' ').slice(0, 3).join(' ');
-  const verb = text.includes('전쟁') || text.includes('war') ? '전쟁'
-    : text.includes('경제') || text.includes('economy') ? '경제'
-    : text.includes('AI') || text.includes('인공지능') ? 'AI'
-    : text.includes('부동산') ? '부동산'
-    : text.includes('주식') || text.includes('투자') ? '투자'
-    : text.includes('관세') ? '관세'
-    : text.includes('금리') ? '금리'
-    : '이슈';
-
-  return { topic, subject, verb };
-}
-
-function getCategory(input: string): string {
-  const lower = input.toLowerCase();
-  if (lower.includes('관세') || lower.includes('tariff') || lower.includes('무역')) return '무역/관세';
-  if (lower.includes('ai') || lower.includes('인공지능') || lower.includes('반도체')) return 'AI/기술';
-  if (lower.includes('부동산') || lower.includes('집값') || lower.includes('아파트')) return '부동산';
-  if (lower.includes('주식') || lower.includes('투자') || lower.includes('코스피')) return '주식/투자';
-  if (lower.includes('금리') || lower.includes('환율') || lower.includes('달러')) return '금융/통화';
-  if (lower.includes('불평등') || lower.includes('빈부') || lower.includes('부자')) return '경제불평등';
-  if (lower.includes('미중') || lower.includes('트럼프') || lower.includes('중국')) return '국제정치경제';
+// ── Category Detection ───────────────────────────────────────────────────
+export function getCategory(input: string): string {
+  const l = input.toLowerCase();
+  if (l.includes('관세') || l.includes('tariff') || l.includes('무역'))  return '무역/관세';
+  if (l.includes('ai') || l.includes('인공지능') || l.includes('반도체')) return 'AI/기술';
+  if (l.includes('부동산') || l.includes('집값') || l.includes('아파트')) return '부동산';
+  if (l.includes('주식') || l.includes('투자') || l.includes('코스피'))   return '주식/투자';
+  if (l.includes('금리') || l.includes('환율') || l.includes('달러'))     return '금융/통화';
+  if (l.includes('불평등') || l.includes('빈부') || l.includes('부자'))   return '경제불평등';
+  if (l.includes('미중') || l.includes('트럼프') || l.includes('중국'))   return '국제정치경제';
+  if (l.includes('세금') || l.includes('세수') || l.includes('재정'))     return '조세/재정';
+  if (l.includes('복지') || l.includes('연금') || l.includes('보험'))     return '사회보장';
   return '경제일반';
 }
 
-export function generateTitles(inputTitle: string, selectedStrategies: string[]): GeneratedTitle[] {
-  const { subject, verb } = extractKeywords(inputTitle);
-  const category = getCategory(inputTitle);
-  const results: GeneratedTitle[] = [];
+// ── Title Generation ─────────────────────────────────────────────────────
+function buildTitlePool(input: string): Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] {
+  const pool: Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] = [];
+  const cat = getCategory(input);
 
-  const allTemplates: TitleTemplate[] = [
+  // 핵심 명사 추출 (2글자 이상, 조사 제거)
+  const stopWords = new Set(['이','가','은','는','을','를','에','의','도','와','과','로','으로','에서','부터','까지','이란','란','이다','다','가장','더','때','뒤','대한','위한','관한','같은','이런','저런']);
+  const words = input.replace(/[?!.,—·]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !stopWords.has(w));
+  const kw1 = words[0] ?? '이슈';
+  const kw2 = words[1] ?? kw1;
+  const kw3 = words[2] ?? kw2;
+
+  const templates = [
     // 수혜자 시각
-    {
-      strategy: '수혜자 시각',
-      strategyIcon: '💰',
-      templates: [
-        `${inputTitle.slice(0, 20)} 때 조용히 돈 번 나라들`,
-        `${verb} 피해자 말고 수혜자가 된 기업의 공통점`,
-        `모두가 손해 볼 때 웃은 ${verb} 수혜 산업 TOP5`,
-        `${subject} 위기에서 오히려 급성장한 의외의 분야`,
-      ],
-      reason: '주류 피해 스토리 대신 숨은 수혜자를 조명 → 새로운 시각으로 차별화',
-    },
+    { strategy:'수혜자 시각', strategyIcon:'💰', reason:'피해자 스토리 대신 숨은 수혜자 조명 → 새 시각으로 차별화',
+      titles:[
+        `${kw1} 때 조용히 돈 번 나라들`,
+        `${kw1} 위기에서 오히려 급성장한 의외의 산업`,
+        `모두가 손해 볼 때 웃은 ${kw2} 수혜 기업 공통점`,
+        `${kw1} 피해국 말고 반사이익 본 나라 TOP5`,
+      ]},
     // 역사 비교
-    {
-      strategy: '역사 비교',
-      strategyIcon: '📜',
-      templates: [
-        `1930년대에도 같은 일이 있었다 — ${subject}의 역사적 패턴`,
-        `100년 전 같은 ${verb} 위기, 그때는 어떻게 끝났나`,
-        `역사가 반복된다: ${subject}과 대공황의 닮은꼴`,
-        `${verb} 위기 때마다 나타나는 역사적 공통 패턴`,
-      ],
-      reason: '역사 비교는 교육적이고 검색 경쟁이 낮음 → 유튜브 신규 주제',
-    },
+    { strategy:'역사 비교', strategyIcon:'📜', reason:'역사 비교는 교육적이고 검색 경쟁 낮음 → 유튜브 신규 주제',
+      titles:[
+        `100년 전에도 ${kw1} 같은 일이 있었다 — 그때 결말은?`,
+        `역사가 반복된다: ${kw1}과 1930년대의 닮은꼴`,
+        `${kw1} 위기 때마다 등장하는 역사적 패턴 3가지`,
+        `과거 ${kw2} 위기, 어떻게 끝났는지 아무도 안 알려준다`,
+      ]},
     // 통념 뒤집기
-    {
-      strategy: '통념 뒤집기',
-      strategyIcon: '🔄',
-      templates: [
-        `${subject}이 나쁘다고? 오히려 좋아지는 이유`,
-        `전문가들이 틀렸다: ${verb}에 대한 3가지 잘못된 상식`,
-        `${inputTitle.slice(0, 15)} — 우리가 오해하고 있는 진짜 구조`,
-        `${subject} 위기라는데, 데이터는 반대를 말한다`,
-      ],
-      reason: '통념 뒤집기 제목은 클릭률이 높고 논쟁을 유발해 알고리즘 유리',
-    },
+    { strategy:'통념 뒤집기', strategyIcon:'🔄', reason:'통념 뒤집기는 클릭률 높고 논쟁 유발 → 알고리즘 유리',
+      titles:[
+        `${kw1}이 나쁘다는 건 오해다 — 오히려 좋아지는 이유`,
+        `전문가들이 틀렸다: ${kw1}에 대한 3가지 잘못된 상식`,
+        `${kw2}이 ${kw3}를 해친다는 신화의 진실`,
+        `우리가 ${kw1}에 대해 잘못 알고 있는 것들`,
+      ]},
     // 일상 연결
-    {
-      strategy: '일상 연결',
-      strategyIcon: '🏠',
-      templates: [
-        `${verb} 이슈가 내 월급에 미치는 진짜 영향`,
-        `${subject} 때문에 편의점 가격이 오르는 메커니즘`,
-        `내 통장 잔고와 ${verb}의 숨겨진 연결고리`,
-        `${subject}, 직장인이 알아야 할 딱 3가지만`,
-      ],
-      reason: '거시 경제를 개인 삶으로 연결하면 비전공자 시청자층 대폭 확대',
-    },
+    { strategy:'일상 연결', strategyIcon:'🏠', reason:'거시경제를 개인 생활로 연결하면 비전공자 시청자 대폭 확대',
+      titles:[
+        `${kw1} 이슈가 내 월급에 미치는 진짜 영향`,
+        `${kw1} 때문에 편의점 가격이 오르는 메커니즘`,
+        `직장인이 ${kw1}에 대해 알아야 할 딱 3가지`,
+        `내 통장 잔고와 ${kw2}의 숨겨진 연결고리`,
+      ]},
     // 메타 인식
-    {
-      strategy: '메타 인식',
-      strategyIcon: '🧠',
-      templates: [
-        `${subject} 전망이 매번 틀리는 수학적 이유`,
-        `왜 경제학자들은 ${verb}을 예측 못 했나`,
-        `${subject} 분석 영상이 늘어날수록 더 모르게 되는 이유`,
-        `${verb} 뉴스를 볼수록 손해 보는 투자자의 공통점`,
-      ],
-      reason: '메타 인식 콘텐츠는 구독자 충성도를 높이는 독창적 포지셔닝',
-    },
+    { strategy:'메타 인식', strategyIcon:'🧠', reason:'메타 인식 콘텐츠는 구독자 충성도 높이는 독창적 포지셔닝',
+      titles:[
+        `${kw1} 전망이 매번 틀리는 수학적 이유`,
+        `왜 경제학자들은 ${kw1}을 예측 못 했나`,
+        `${kw1} 뉴스가 쏟아질수록 판단이 흐려지는 이유`,
+        `${kw1} 분석이 넘칠수록 더 모르게 되는 역설`,
+      ]},
     // 메커니즘 해부
-    {
-      strategy: '메커니즘 해부',
-      strategyIcon: '⚙️',
-      templates: [
-        `${subject}이 작동하는 실제 메커니즘, 교과서엔 없는`,
-        `${verb} 뉴스 뒤에 숨어있는 진짜 돈의 흐름`,
-        `${subject} 결정이 내려지는 회의실에서 벌어지는 일`,
-        `숫자로 보는 ${verb} 구조 — 아무도 안 알려준 공식`,
-      ],
-      reason: '메커니즘 해부는 교육적 가치가 높아 저장/공유율이 높음',
-    },
+    { strategy:'메커니즘 해부', strategyIcon:'⚙️', reason:'메커니즘 해부는 교육적 가치 높아 저장·공유율 높음',
+      titles:[
+        `${kw1}이 작동하는 실제 메커니즘, 교과서엔 없는`,
+        `${kw1} 결정이 내려지는 회의실에서 벌어지는 일`,
+        `숫자로 보는 ${kw1} 구조 — 아무도 안 알려준 공식`,
+        `${kw1} 뒤에 숨어있는 진짜 돈의 흐름`,
+      ]},
     // 제3자 시각
-    {
-      strategy: '제3자 시각',
-      strategyIcon: '🌍',
-      templates: [
-        `${subject}을 한국이 아닌 베트남이 보는 시각`,
-        `유럽에서 바라본 ${verb} — 왜 반응이 다를까`,
-        `${subject} 싸움에서 제일 웃는 제3국은 어디인가`,
-        `한국 언론이 안 보여주는 ${verb}의 다른 면`,
-      ],
-      reason: '제3자 시각은 국내 유튜브에 거의 없는 희귀 포지션 → 알고리즘 독점',
-    },
+    { strategy:'제3자 시각', strategyIcon:'🌍', reason:'제3자 시각은 국내 유튜브에 거의 없는 희귀 포지션 → 알고리즘 독점',
+      titles:[
+        `${kw1}을 한국이 아닌 베트남이 보는 시각`,
+        `유럽에서 바라본 ${kw1} — 왜 반응이 다를까`,
+        `${kw1} 싸움에서 제일 웃는 제3국은 어디인가`,
+        `한국 언론이 안 보여주는 ${kw1}의 다른 면`,
+      ]},
     // 역설·아이러니
-    {
-      strategy: '역설·아이러니',
-      strategyIcon: '🎭',
-      templates: [
-        `싸우면서 협력하는 ${subject}의 아이러니 구조`,
-        `${verb} 반대한다면서 오히려 키우는 정책들`,
-        `${subject}을 막겠다고 만든 제도가 ${verb}를 키웠다`,
-        `규제할수록 커지는 ${verb} — 역설의 경제학`,
-      ],
-      reason: '역설 구조는 호기심을 자극해 완시청률이 높고 댓글 유발',
-    },
+    { strategy:'역설·아이러니', strategyIcon:'🎭', reason:'역설 구조는 호기심 자극 → 완시청률 높고 댓글 유발',
+      titles:[
+        `싸우면서 협력하는 ${kw1}의 아이러니 구조`,
+        `${kw1}을 막겠다고 만든 제도가 ${kw2}를 키웠다`,
+        `규제할수록 커지는 ${kw1} — 역설의 경제학`,
+        `${kw1} 반대하면서 오히려 키우는 정책들`,
+      ]},
   ];
 
-  const activeStrategies = selectedStrategies.length > 0
-    ? allTemplates.filter(t =>
-        selectedStrategies.some(s => {
-          const found = STRATEGIES.find(st => st.id === s);
-          return found?.name === t.strategy;
-        })
-      )
-    : allTemplates;
-
-  let counter = 0;
-  for (const tmpl of activeStrategies) {
-    for (const title of tmpl.templates) {
-      results.push({
-        id: `gen-${counter++}`,
-        title,
-        strategy: tmpl.strategy,
-        strategyIcon: tmpl.strategyIcon,
-        category,
-        reason: tmpl.reason,
-      });
+  for (const tmpl of templates) {
+    for (const title of tmpl.titles) {
+      pool.push({ title, strategy: tmpl.strategy, strategyIcon: tmpl.strategyIcon, category: cat, reason: tmpl.reason });
     }
   }
-
-  // 섞어서 다양하게
-  return results.sort(() => Math.random() - 0.5);
+  return pool;
 }
 
-// ── Sample inputs ─────────────────────────────────────────────────────────
+export function generateTitles(input: string, selectedStrategies: string[]): GeneratedTitle[] {
+  const pool = buildTitlePool(input);
+  const filtered = selectedStrategies.length > 0
+    ? pool.filter(t => {
+        const found = STRATEGIES.find(s => s.name === t.strategy);
+        return found ? selectedStrategies.includes(found.id) : false;
+      })
+    : pool;
+
+  return filtered
+    .sort(() => Math.random() - 0.5)
+    .map((t, i) => ({ ...t, id: `t-${Date.now()}-${i}`, verifyStatus: 'idle' as VerifyStatus }));
+}
+
+// ── YouTube Verification via CORS proxy ──────────────────────────────────
+// YouTube HTML 검색 결과를 CORS-프록시를 통해 크롤링
+// allorigins.win 무료 CORS 프록시 사용
+
+function extractSearchKeywords(title: string): string {
+  const stopWords = new Set(['이','가','은','는','을','를','에','의','도','와','과','로','으로','에서','부터','까지','이란','란','이다','다','가장','더','때','뒤','대한','위한','관한','같은','이런','저런','말고','아닌','진짜','실제','왜','어떻게','무엇','누가']);
+  const words = title.replace(/[?!.,—·]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !stopWords.has(w));
+  // 핵심 3단어로 쿼리 구성
+  return words.slice(0, 4).join(' ');
+}
+
+export interface VerifyResult {
+  status: VerifyStatus;
+  detail: string;
+  count: number;
+}
+
+export async function verifyTitleOnYouTube(title: string): Promise<VerifyResult> {
+  const keywords = extractSearchKeywords(title);
+  if (!keywords) return { status: 'error', detail: '키워드 추출 실패', count: 0 };
+
+  const query = encodeURIComponent(`site:youtube.com ${keywords}`);
+  // SerpAPI 무료 / Brave Search API / 또는 allorigins로 구글 검색
+  // 여기서는 Google 검색 결과를 allorigins 프록시로 크롤링
+  const googleUrl = `https://www.google.com/search?q=${query}&num=5&hl=ko`;
+  const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(googleUrl)}`;
+
+  try {
+    const res = await fetch(proxyUrl, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json() as { contents: string; status: { http_code: number } };
+    const html = json.contents ?? '';
+
+    // 유튜브 영상 제목 패턴 추출
+    // Google 결과 HTML에서 youtube.com 링크와 제목 찾기
+    const ytMatches = html.match(/youtube\.com\/watch[^"']*/g) ?? [];
+    const titleMatches = html.match(/<h3[^>]*>([^<]{10,80})<\/h3>/g) ?? [];
+
+    if (ytMatches.length === 0 && titleMatches.length === 0) {
+      return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능!', count: 0 };
+    }
+
+    // 유사도 체크: 핵심 키워드가 발견된 제목에 포함되는지
+    const kwWords = keywords.split(' ');
+    const similarTitles = titleMatches
+      .map(m => m.replace(/<[^>]+>/g, '').trim())
+      .filter(t => kwWords.filter(k => t.includes(k)).length >= 2);
+
+    if (similarTitles.length === 0) {
+      return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능!', count: 0 };
+    }
+
+    const count = similarTitles.length;
+    if (count >= 3) {
+      return { status: 'exists', detail: `유사 영상 ${count}개 발견: "${similarTitles[0].slice(0, 40)}..."`, count };
+    }
+    return { status: 'similar', detail: `유사 영상 ${count}개 — 각도 조정 권장`, count };
+  } catch (_e) {
+    // 프록시 실패 시 fallback: DuckDuckGo HTML 검색
+    try {
+      const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:youtube.com ${keywords}`)}`;
+      const ddgProxy = `https://api.allorigins.win/get?url=${encodeURIComponent(ddgUrl)}`;
+      const r2 = await fetch(ddgProxy, { signal: AbortSignal.timeout(8000) });
+      const j2 = await r2.json() as { contents: string };
+      const h2 = j2.contents ?? '';
+      const links = h2.match(/youtube\.com\/watch/g) ?? [];
+      if (links.length === 0) {
+        return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능!', count: 0 };
+      }
+      return links.length >= 3
+        ? { status: 'exists', detail: `유사 영상 ${links.length}개 발견`, count: links.length }
+        : { status: 'similar', detail: `유사 영상 ${links.length}개 — 각도 조정 권장`, count: links.length };
+    } catch {
+      return { status: 'error', detail: '검증 서버 연결 실패 (재시도 가능)', count: 0 };
+    }
+  }
+}
+
+// ── Bulk verify with concurrency limit ───────────────────────────────────
+export async function verifyTitlesInBatches(
+  titles: GeneratedTitle[],
+  onUpdate: (id: string, result: VerifyResult) => void,
+  concurrency = 3
+): Promise<void> {
+  const queue = [...titles];
+  const workers = Array.from({ length: concurrency }, async () => {
+    while (queue.length > 0) {
+      const item = queue.shift();
+      if (!item) break;
+      onUpdate(item.id, { status: 'checking', detail: '검색 중...', count: 0 });
+      // 요청 간격 분산 (rate-limit 방지)
+      await new Promise(r => setTimeout(r, Math.random() * 400 + 200));
+      const result = await verifyTitleOnYouTube(item.title);
+      onUpdate(item.id, result);
+    }
+  });
+  await Promise.all(workers);
+}
+
+// ── Samples ──────────────────────────────────────────────────────────────
 export const SAMPLE_TITLES = [
   '트럼프 관세 전쟁이 한국에 미치는 영향',
   'AI 반도체 전쟁 시작됐다',
