@@ -154,14 +154,27 @@ export function generateTitles(input: string, selectedStrategies: string[]): Gen
     .map((t, i) => ({ ...t, id: `t-${Date.now()}-${i}`, verifyStatus: 'idle' as VerifyStatus }));
 }
 
-// ── YouTube Verification via CORS proxy ──────────────────────────────────
-// YouTube HTML 검색 결과를 CORS-프록시를 통해 크롤링
-// allorigins.win 무료 CORS 프록시 사용
+// ── YouTube 직접 크롤링 검증 ────────────────────────────────────────────
+//
+// 방식: YouTube 검색 결과 페이지를 CORS 프록시로 직접 가져온 뒤
+//       페이지 안에 내장된 ytInitialData JSON에서 영상 제목을 추출
+//
+// 프록시 우선순위 (순서대로 시도, 실패 시 다음으로):
+//   1. corsproxy.io   — 안정적, YouTube 허용
+//   2. api.codetabs.com — 보조 프록시
+//   3. thingproxy     — 최후 fallback
 
 function extractSearchKeywords(title: string): string {
-  const stopWords = new Set(['이','가','은','는','을','를','에','의','도','와','과','로','으로','에서','부터','까지','이란','란','이다','다','가장','더','때','뒤','대한','위한','관한','같은','이런','저런','말고','아닌','진짜','실제','왜','어떻게','무엇','누가']);
-  const words = title.replace(/[?!.,—·]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !stopWords.has(w));
-  // 핵심 3단어로 쿼리 구성
+  const stopWords = new Set([
+    '이','가','은','는','을','를','에','의','도','와','과','로','으로',
+    '에서','부터','까지','이란','란','이다','다','가장','더','때','뒤',
+    '대한','위한','관한','같은','이런','저런','말고','아닌','진짜','실제',
+    '왜','어떻게','무엇','누가','있는','없는','하는','되는','만든','보는',
+  ]);
+  const words = title
+    .replace(/[?!.,—·\[\]()]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 2 && !stopWords.has(w));
   return words.slice(0, 4).join(' ');
 }
 
@@ -171,64 +184,136 @@ export interface VerifyResult {
   count: number;
 }
 
+// YouTube ytInitialData에서 영상 제목 배열 추출
+function parseYtTitles(html: string): string[] {
+  const titles: string[] = [];
+  try {
+    // ytInitialData JSON 블록 추출
+    const match = html.match(/var ytInitialData\s*=\s*(\{.+?\});\s*(?:var |<\/script>)/s)
+                ?? html.match(/ytInitialData\s*=\s*(\{[\s\S]{500,}?\})\s*;/);
+    if (!match) return titles;
+
+    const data = JSON.parse(match[1]) as Record<string, unknown>;
+
+    // JSON을 재귀 탐색하며 "title" → "runs" → "text" 패턴 수집
+    const seen = new Set<string>();
+    function walk(obj: unknown, depth = 0): void {
+      if (depth > 20 || !obj || typeof obj !== 'object') return;
+      if (Array.isArray(obj)) { obj.forEach(v => walk(v, depth + 1)); return; }
+      const o = obj as Record<string, unknown>;
+      // videoTitle / title with runs
+      const runs = (o['title'] as Record<string, unknown> | undefined)?.['runs'];
+      if (Array.isArray(runs)) {
+        const t = (runs as Array<{ text?: string }>).map(r => r.text ?? '').join('');
+        if (t.length > 4 && !seen.has(t)) { seen.add(t); titles.push(t); }
+      }
+      // accessibility label
+      const label = (o['accessibility'] as Record<string, unknown> | undefined)
+        ?.['accessibilityData'] as Record<string, unknown> | undefined;
+      if (typeof label?.['label'] === 'string' && label['label'].length > 4) {
+        const l = label['label'] as string;
+        if (!seen.has(l)) { seen.add(l); titles.push(l); }
+      }
+      Object.values(o).forEach(v => walk(v, depth + 1));
+    }
+    walk(data);
+  } catch { /* 파싱 실패 무시 */ }
+  return titles;
+}
+
+// 단순 HTML에서 title 텍스트 추출 (ytInitialData 없을 때 fallback)
+function parsePlainTitles(html: string): string[] {
+  const raw = html.match(/"title"\s*:\s*"([^"]{5,100})"/g) ?? [];
+  return raw.map(m => m.replace(/"title"\s*:\s*"/, '').replace(/"$/, ''));
+}
+
+// 프록시 목록 (순서대로 시도)
+const PROXIES = [
+  (url: string) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
+  (url: string) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
+  (url: string) => `https://thingproxy.freeboard.io/fetch/${encodeURIComponent(url)}`,
+];
+
+async function fetchViaProxies(targetUrl: string, timeoutMs = 9000): Promise<string> {
+  for (const makeProxy of PROXIES) {
+    try {
+      const proxyUrl = makeProxy(targetUrl);
+      const res = await fetch(proxyUrl, {
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: { 'Accept': 'text/html,*/*', 'Accept-Language': 'ko-KR,ko;q=0.9' },
+      });
+      if (!res.ok) continue;
+      const text = await res.text();
+      if (text.length > 500) return text; // 의미있는 응답
+    } catch { /* 다음 프록시 시도 */ }
+  }
+  throw new Error('모든 프록시 실패');
+}
+
 export async function verifyTitleOnYouTube(title: string): Promise<VerifyResult> {
   const keywords = extractSearchKeywords(title);
   if (!keywords) return { status: 'error', detail: '키워드 추출 실패', count: 0 };
 
-  const query = encodeURIComponent(`site:youtube.com ${keywords}`);
-  // SerpAPI 무료 / Brave Search API / 또는 allorigins로 구글 검색
-  // 여기서는 Google 검색 결과를 allorigins 프록시로 크롤링
-  const googleUrl = `https://www.google.com/search?q=${query}&num=5&hl=ko`;
-  const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(googleUrl)}`;
+  // ── YouTube 검색 URL 직접 크롤링 ──────────────────────
+  const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(keywords)}&hl=ko`;
 
   try {
-    const res = await fetch(proxyUrl, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json() as { contents: string; status: { http_code: number } };
-    const html = json.contents ?? '';
+    const html = await fetchViaProxies(ytSearchUrl);
 
-    // 유튜브 영상 제목 패턴 추출
-    // Google 결과 HTML에서 youtube.com 링크와 제목 찾기
-    const ytMatches = html.match(/youtube\.com\/watch[^"']*/g) ?? [];
-    const titleMatches = html.match(/<h3[^>]*>([^<]{10,80})<\/h3>/g) ?? [];
+    // ytInitialData JSON 파싱으로 실제 영상 제목 추출
+    let videoTitles = parseYtTitles(html);
+    if (videoTitles.length === 0) videoTitles = parsePlainTitles(html);
 
-    if (ytMatches.length === 0 && titleMatches.length === 0) {
-      return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능!', count: 0 };
-    }
-
-    // 유사도 체크: 핵심 키워드가 발견된 제목에 포함되는지
-    const kwWords = keywords.split(' ');
-    const similarTitles = titleMatches
-      .map(m => m.replace(/<[^>]+>/g, '').trim())
-      .filter(t => kwWords.filter(k => t.includes(k)).length >= 2);
-
-    if (similarTitles.length === 0) {
-      return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능!', count: 0 };
-    }
-
-    const count = similarTitles.length;
-    if (count >= 3) {
-      return { status: 'exists', detail: `유사 영상 ${count}개 발견: "${similarTitles[0].slice(0, 40)}..."`, count };
-    }
-    return { status: 'similar', detail: `유사 영상 ${count}개 — 각도 조정 권장`, count };
-  } catch (_e) {
-    // 프록시 실패 시 fallback: DuckDuckGo HTML 검색
-    try {
-      const ddgUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(`site:youtube.com ${keywords}`)}`;
-      const ddgProxy = `https://api.allorigins.win/get?url=${encodeURIComponent(ddgUrl)}`;
-      const r2 = await fetch(ddgProxy, { signal: AbortSignal.timeout(8000) });
-      const j2 = await r2.json() as { contents: string };
-      const h2 = j2.contents ?? '';
-      const links = h2.match(/youtube\.com\/watch/g) ?? [];
-      if (links.length === 0) {
-        return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능!', count: 0 };
+    if (videoTitles.length === 0) {
+      // HTML은 받았지만 제목 파싱 실패 → 유튜브 링크 수로 판단
+      const watchLinks = (html.match(/\/watch\?v=/g) ?? []).length;
+      if (watchLinks === 0) {
+        return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능! 🎯', count: 0 };
       }
-      return links.length >= 3
-        ? { status: 'exists', detail: `유사 영상 ${links.length}개 발견`, count: links.length }
-        : { status: 'similar', detail: `유사 영상 ${links.length}개 — 각도 조정 권장`, count: links.length };
-    } catch {
-      return { status: 'error', detail: '검증 서버 연결 실패 (재시도 가능)', count: 0 };
+      return {
+        status: watchLinks >= 5 ? 'exists' : 'similar',
+        detail: `유사 영상 약 ${watchLinks}개 감지됨`,
+        count: watchLinks,
+      };
     }
+
+    // 키워드 매칭 유사도 계산
+    const kwWords = keywords.split(' ').filter(w => w.length >= 2);
+    const scored = videoTitles
+      .filter(t => t.length > 4 && t.length < 120)
+      .map(t => {
+        const matchCount = kwWords.filter(k => t.includes(k)).length;
+        return { t, score: matchCount / kwWords.length };
+      })
+      .filter(x => x.score >= 0.4); // 40% 이상 키워드 일치
+
+    if (scored.length === 0) {
+      return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능! 🎯', count: 0 };
+    }
+
+    const topMatch = scored.sort((a, b) => b.score - a.score)[0];
+    const count = scored.length;
+
+    if (topMatch.score >= 0.75 || count >= 4) {
+      return {
+        status: 'exists',
+        detail: `유사 영상 ${count}개 — 예: "${topMatch.t.slice(0, 38)}..."`,
+        count,
+      };
+    }
+    return {
+      status: 'similar',
+      detail: `유사 가능성 ${count}개 — 각도 조정 권장`,
+      count,
+    };
+
+  } catch (_e) {
+    // 모든 프록시 실패 → 에러 표시
+    return {
+      status: 'error',
+      detail: '프록시 연결 실패 — 잠시 후 재시도',
+      count: 0,
+    };
   }
 }
 

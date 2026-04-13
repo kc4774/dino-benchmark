@@ -331,9 +331,12 @@ export default function Home() {
 
               {/* How crawling works */}
               {verifying && (
-                <motion.div initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0 }} className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-3 mb-4 text-xs text-blue-300">
-                  <strong>🔍 크롤링 방식:</strong> 각 제목의 핵심 키워드로 <code className="bg-blue-500/15 px-1 rounded">site:youtube.com "키워드"</code> 구글 검색 → 결과 HTML 파싱 → 유사 영상 수 카운트
-                  <span className="text-blue-400 ml-2">· 동시 3개 처리 중</span>
+                <motion.div initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0 }} className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-3 mb-4 text-xs text-blue-300 leading-relaxed">
+                  <strong className="text-blue-200">🔍 크롤링 방식:</strong>{' '}
+                  키워드 추출 →{' '}
+                  <code className="bg-blue-500/15 px-1 rounded">youtube.com/results?search_query=키워드</code>{' '}
+                  직접 크롤링 → <strong>ytInitialData JSON</strong> 파싱 → 실제 영상 제목 추출 → 유사도 계산
+                  <span className="text-blue-400 ml-2">· 3개 프록시 순차 시도 · 동시 3개 병렬</span>
                 </motion.div>
               )}
 
