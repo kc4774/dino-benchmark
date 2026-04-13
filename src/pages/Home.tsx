@@ -77,8 +77,8 @@ function ApiKeyModal({ onClose }: { onClose: () => void }) {
               <Key size={14} className="text-white" />
             </div>
             <div>
-              <h2 className="text-sm font-bold">YouTube API 키 설정</h2>
-              <p className="text-[10px] text-muted-foreground">내 키 사용 → 정확한 검증 + 차단 없음</p>
+              <h2 className="text-sm font-bold text-white">YouTube API 키 설정</h2>
+              <p className="text-xs text-white/60">내 키 사용 → 정확한 검증 + 차단 없음</p>
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10 text-muted-foreground transition-colors">
@@ -87,13 +87,13 @@ function ApiKeyModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* How to get key */}
-        <div className="rounded-xl border border-blue-500/20 bg-blue-500/8 p-3 mb-4 text-xs space-y-1 text-blue-300">
-          <p className="font-semibold text-blue-200 mb-1.5">🔑 무료 YouTube API 키 발급 방법</p>
-          <p>① <a href="https://console.cloud.google.com" target="_blank" rel="noopener noreferrer" className="underline text-blue-200 inline-flex items-center gap-0.5">Google Cloud Console <ExternalLink size={9}/></a> 접속</p>
-          <p>② 새 프로젝트 생성 → API 및 서비스 → 라이브러리</p>
-          <p>③ <strong className="text-blue-100">"YouTube Data API v3"</strong> 검색 → 사용 설정</p>
-          <p>④ 사용자 인증 정보 → API 키 생성</p>
-          <p className="text-green-300">✅ 하루 10,000 유닛 무료 (검색 1회 = 100 유닛 → 약 100회)</p>
+        <div className="rounded-xl border border-white/20 bg-white/10 p-3.5 mb-4 space-y-1.5">
+          <p className="font-bold text-white text-xs mb-2">🔑 무료 YouTube API 키 발급 방법</p>
+          <p className="text-white/90 text-xs">① <a href="https://console.cloud.google.com" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-yellow-300 inline-flex items-center gap-0.5">Google Cloud Console <ExternalLink size={9}/></a> 접속</p>
+          <p className="text-white/90 text-xs">② 새 프로젝트 생성 → API 및 서비스 → 라이브러리</p>
+          <p className="text-white/90 text-xs">③ <strong className="text-yellow-300">"YouTube Data API v3"</strong> 검색 → 사용 설정</p>
+          <p className="text-white/90 text-xs">④ 사용자 인증 정보 → API 키 생성</p>
+          <p className="text-emerald-300 text-xs font-medium">✅ 하루 10,000 유닛 무료 (검색 1회 = 100 유닛 → 약 100회)</p>
         </div>
 
         {/* Input */}
@@ -145,7 +145,7 @@ function ApiKeyModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {/* Security note */}
-        <p className="text-[10px] text-muted-foreground mt-4 text-center">
+        <p className="text-xs text-white/50 mt-4 text-center">
           🔒 키는 이 브라우저의 localStorage에만 저장됩니다. 서버로 전송되지 않습니다.
         </p>
       </motion.div>
@@ -353,7 +353,7 @@ export default function Home() {
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-primary to-accent flex items-center justify-center">
               <Zap size={14} className="text-white"/>
             </div>
-            <span className="font-bold text-sm">RevTitle</span>
+          <span className="font-bold text-sm">디노 역벤치</span>
             <span className="text-[10px] bg-primary/20 text-primary px-2 py-0.5 rounded-full">beta</span>
           </div>
           <div className="flex items-center gap-2">
@@ -369,7 +369,9 @@ export default function Home() {
         {/* Hero */}
         <motion.div initial={{ opacity:0, y:28 }} animate={{ opacity:1, y:0 }} transition={springPresets.smooth} className="text-center mb-8">
           <h1 className="text-3xl sm:text-4xl font-bold mb-2">
-            <span className="bg-gradient-to-r from-primary via-accent to-pink-400 bg-clip-text text-transparent">역벤치마킹</span> 제목 생성기
+            <span className="bg-gradient-to-r from-primary via-accent to-pink-400 bg-clip-text text-transparent">디노</span>{' '}
+            <span className="text-foreground">유튜브 역벤치마킹</span>{' '}
+            <span className="bg-gradient-to-r from-accent to-pink-400 bg-clip-text text-transparent">생성기</span>
           </h1>
           <p className="text-muted-foreground text-sm max-w-lg mx-auto">
             인기 제목 입력 → 독창적 역방향 제목 생성 →{' '}
@@ -378,8 +380,8 @@ export default function Home() {
           {!hasKey && (
             <motion.button initial={{ opacity:0, y:8 }} animate={{ opacity:1, y:0 }} transition={{ delay:.3 }}
               onClick={() => setShowApiModal(true)}
-              className="mt-3 inline-flex items-center gap-1.5 text-xs px-4 py-2 rounded-full bg-gradient-to-r from-yellow-500/20 to-orange-500/20 border border-yellow-500/30 text-yellow-300 hover:border-yellow-500/50 transition-all">
-              <Key size={11}/> YouTube API 키를 설정하면 정확도가 크게 향상됩니다 →
+              className="mt-3 inline-flex items-center gap-1.5 text-sm px-5 py-2.5 rounded-full bg-gradient-to-r from-yellow-500 to-orange-500 text-white font-semibold hover:opacity-90 transition-all shadow-lg">
+              <Key size={13}/> YouTube API 키를 설정하면 정확도가 크게 향상됩니다 →
             </motion.button>
           )}
         </motion.div>
