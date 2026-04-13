@@ -14,8 +14,9 @@ export interface GeneratedTitle {
   category: string;
   reason: string;
   verifyStatus: VerifyStatus;
-  verifyDetail?: string;   // 검색에서 발견된 유사 제목
-  verifyCount?: number;    // 유사 영상 수
+  verifyDetail?: string;
+  verifyCount?: number;
+  verifyMethod?: string;   // 어떤 방식으로 검증 (YouTube API / Invidious / Suggest)
 }
 
 export interface Strategy {
@@ -154,201 +155,13 @@ export function generateTitles(input: string, selectedStrategies: string[]): Gen
     .map((t, i) => ({ ...t, id: `t-${Date.now()}-${i}`, verifyStatus: 'idle' as VerifyStatus }));
 }
 
-// ── YouTube 검증 (Invidious API 방식) ───────────────────────────────────
-//
-// ❌ CORS 프록시 방식: 연속 요청 시 YouTube/프록시가 3번째부터 차단
-//
-// ✅ Invidious API 방식:
-//    - YouTube 오픈소스 대체 프론트엔드
-//    - JSON API 직접 지원 (HTML 파싱 불필요)
-//    - 전 세계 공개 인스턴스 운영 중
-//    - CORS 허용, 안정적 응답
-//    - 인스턴스 장애 시 자동 다음으로 전환
-//
-// YouTube Suggest API (fallback):
-//    - 구글/유튜브 자동완성 API
-//    - CORS 허용, 토픽 포화도 간접 측정
-//    - 차단 없음 (가벼운 autocomplete 요청)
-
-function extractSearchKeywords(title: string): string {
-  const stopWords = new Set([
-    '이','가','은','는','을','를','에','의','도','와','과','로','으로',
-    '에서','부터','까지','이란','란','이다','다','가장','더','때','뒤',
-    '대한','위한','관한','같은','이런','저런','말고','아닌','진짜','실제',
-    '왜','어떻게','무엇','누가','있는','없는','하는','되는','만든','보는',
-  ]);
-  const words = title
-    .replace(/[?!.,—·\[\]()]/g, ' ')
-    .split(/\s+/)
-    .filter(w => w.length >= 2 && !stopWords.has(w));
-  return words.slice(0, 4).join(' ');
-}
-
-export interface VerifyResult {
-  status: VerifyStatus;
-  detail: string;
-  count: number;
-}
-
-// Invidious 공개 인스턴스 목록 (순서대로 시도)
-const INVIDIOUS_INSTANCES = [
-  'https://inv.nadeko.net',
-  'https://invidious.lunar.icu',
-  'https://invidious.privacyredirect.com',
-  'https://iv.ggtyler.dev',
-  'https://yt.artemislena.eu',
-  'https://invidious.nerdvpn.de',
-];
-
-interface InvidiousVideo {
-  type?: string;
-  title?: string;
-  videoId?: string;
-  author?: string;
-  viewCount?: number;
-}
-
-// Invidious API로 YouTube 검색
-async function searchViaInvidious(keywords: string): Promise<string[]> {
-  const q = encodeURIComponent(keywords);
-
-  for (const instance of INVIDIOUS_INSTANCES) {
-    try {
-      const url = `${instance}/api/v1/search?q=${q}&type=video&page=1&fields=title,type,videoId`;
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(7000),
-        headers: { 'Accept': 'application/json' },
-      });
-      if (!res.ok) continue;
-
-      const data = await res.json() as InvidiousVideo[];
-      if (!Array.isArray(data)) continue;
-
-      const titles = data
-        .filter(v => v.type === 'video' && typeof v.title === 'string')
-        .map(v => v.title as string)
-        .filter(t => t.length > 3);
-
-      if (titles.length > 0) return titles; // 성공
-    } catch { /* 다음 인스턴스 */ }
-  }
-  throw new Error('모든 Invidious 인스턴스 실패');
-}
-
-// YouTube Suggest API (fallback — 토픽 포화도 간접 측정)
-// 자동완성 제안 수로 주제가 얼마나 많이 다뤄지는지 파악
-async function searchViaSuggest(keywords: string): Promise<string[]> {
-  const q = encodeURIComponent(keywords);
-  // JSONP 방식 → fetch로 직접 접근 가능 (CORS 허용)
-  const url = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${q}&hl=ko`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-  if (!res.ok) return [];
-  // 응답: ["query", ["suggestion1","suggestion2",...]]
-  const data = await res.json() as [string, string[]];
-  return Array.isArray(data[1]) ? data[1] : [];
-}
-
-export async function verifyTitleOnYouTube(title: string): Promise<VerifyResult> {
-  const keywords = extractSearchKeywords(title);
-  if (!keywords) return { status: 'error', detail: '키워드 추출 실패', count: 0 };
-
-  const kwWords = keywords.split(' ').filter(w => w.length >= 2);
-
-  // ── 1차: Invidious API (실제 영상 제목 기반) ──────────────
-  try {
-    const videoTitles = await searchViaInvidious(keywords);
-
-    // 키워드 유사도 계산
-    const scored = videoTitles.map(t => {
-      const matchCount = kwWords.filter(k => t.includes(k)).length;
-      return { t, score: kwWords.length > 0 ? matchCount / kwWords.length : 0 };
-    }).filter(x => x.score >= 0.4);
-
-    if (scored.length === 0) {
-      return {
-        status: 'unique',
-        detail: `유사 영상 없음 — 알고리즘 선점 가능! 🎯 (${videoTitles.length}개 검사)`,
-        count: 0,
-      };
-    }
-
-    const top = scored.sort((a, b) => b.score - a.score)[0];
-    const count = scored.length;
-
-    if (top.score >= 0.75 || count >= 4) {
-      return {
-        status: 'exists',
-        detail: `유사 영상 ${count}개 — "${top.t.slice(0, 36)}..."`,
-        count,
-      };
-    }
-    return {
-      status: 'similar',
-      detail: `유사 가능성 ${count}개 — 제목 각도 조정 권장`,
-      count,
-    };
-
-  } catch {
-    // Invidious 전부 실패 시 → Suggest API fallback
-  }
-
-  // ── 2차: YouTube Suggest API (토픽 포화도) ────────────────
-  try {
-    const suggestions = await searchViaSuggest(keywords);
-
-    // 제안 수가 많을수록 포화된 주제
-    const matchingSuggestions = suggestions.filter(s =>
-      kwWords.filter(k => s.includes(k)).length >= 1
-    );
-
-    if (matchingSuggestions.length === 0) {
-      return {
-        status: 'unique',
-        detail: '자동완성 제안 없음 — 희귀 주제 가능성 높음 🎯',
-        count: 0,
-      };
-    }
-    if (matchingSuggestions.length >= 5) {
-      return {
-        status: 'exists',
-        detail: `검색 제안 포화 (${matchingSuggestions.length}개) — 경쟁 많은 주제`,
-        count: matchingSuggestions.length,
-      };
-    }
-    return {
-      status: 'similar',
-      detail: `검색 제안 ${matchingSuggestions.length}개 — 비슷한 주제 존재`,
-      count: matchingSuggestions.length,
-    };
-
-  } catch {
-    return {
-      status: 'error',
-      detail: '네트워크 오류 — 재시도 버튼을 눌러주세요',
-      count: 0,
-    };
-  }
-}
-
-// ── Bulk verify with concurrency limit ───────────────────────────────────
+// ── Bulk verify shim (실제 검증 로직은 verify.ts에 있음) ──────────────────
 export async function verifyTitlesInBatches(
-  titles: GeneratedTitle[],
-  onUpdate: (id: string, result: VerifyResult) => void,
-  concurrency = 3
+  _titles: GeneratedTitle[],
+  _onUpdate: (id: string, result: { status: VerifyStatus; detail: string; count: number }) => void,
+  _concurrency = 2
 ): Promise<void> {
-  const queue = [...titles];
-  const workers = Array.from({ length: concurrency }, async () => {
-    while (queue.length > 0) {
-      const item = queue.shift();
-      if (!item) break;
-      onUpdate(item.id, { status: 'checking', detail: '검색 중...', count: 0 });
-      // 요청 간격 분산 (rate-limit 방지)
-      await new Promise(r => setTimeout(r, Math.random() * 400 + 200));
-      const result = await verifyTitleOnYouTube(item.title);
-      onUpdate(item.id, result);
-    }
-  });
-  await Promise.all(workers);
+  // Home.tsx에서 직접 verifyTitleOnYouTube를 호출하므로 이 함수는 사용되지 않음
 }
 
 // ── Samples ──────────────────────────────────────────────────────────────
