@@ -154,15 +154,21 @@ export function generateTitles(input: string, selectedStrategies: string[]): Gen
     .map((t, i) => ({ ...t, id: `t-${Date.now()}-${i}`, verifyStatus: 'idle' as VerifyStatus }));
 }
 
-// ── YouTube 직접 크롤링 검증 ────────────────────────────────────────────
+// ── YouTube 검증 (Invidious API 방식) ───────────────────────────────────
 //
-// 방식: YouTube 검색 결과 페이지를 CORS 프록시로 직접 가져온 뒤
-//       페이지 안에 내장된 ytInitialData JSON에서 영상 제목을 추출
+// ❌ CORS 프록시 방식: 연속 요청 시 YouTube/프록시가 3번째부터 차단
 //
-// 프록시 우선순위 (순서대로 시도, 실패 시 다음으로):
-//   1. corsproxy.io   — 안정적, YouTube 허용
-//   2. api.codetabs.com — 보조 프록시
-//   3. thingproxy     — 최후 fallback
+// ✅ Invidious API 방식:
+//    - YouTube 오픈소스 대체 프론트엔드
+//    - JSON API 직접 지원 (HTML 파싱 불필요)
+//    - 전 세계 공개 인스턴스 운영 중
+//    - CORS 허용, 안정적 응답
+//    - 인스턴스 장애 시 자동 다음으로 전환
+//
+// YouTube Suggest API (fallback):
+//    - 구글/유튜브 자동완성 API
+//    - CORS 허용, 토픽 포화도 간접 측정
+//    - 차단 없음 (가벼운 autocomplete 요청)
 
 function extractSearchKeywords(title: string): string {
   const stopWords = new Set([
@@ -184,134 +190,141 @@ export interface VerifyResult {
   count: number;
 }
 
-// YouTube ytInitialData에서 영상 제목 배열 추출
-function parseYtTitles(html: string): string[] {
-  const titles: string[] = [];
-  try {
-    // ytInitialData JSON 블록 추출
-    const match = html.match(/var ytInitialData\s*=\s*(\{.+?\});\s*(?:var |<\/script>)/s)
-                ?? html.match(/ytInitialData\s*=\s*(\{[\s\S]{500,}?\})\s*;/);
-    if (!match) return titles;
-
-    const data = JSON.parse(match[1]) as Record<string, unknown>;
-
-    // JSON을 재귀 탐색하며 "title" → "runs" → "text" 패턴 수집
-    const seen = new Set<string>();
-    function walk(obj: unknown, depth = 0): void {
-      if (depth > 20 || !obj || typeof obj !== 'object') return;
-      if (Array.isArray(obj)) { obj.forEach(v => walk(v, depth + 1)); return; }
-      const o = obj as Record<string, unknown>;
-      // videoTitle / title with runs
-      const runs = (o['title'] as Record<string, unknown> | undefined)?.['runs'];
-      if (Array.isArray(runs)) {
-        const t = (runs as Array<{ text?: string }>).map(r => r.text ?? '').join('');
-        if (t.length > 4 && !seen.has(t)) { seen.add(t); titles.push(t); }
-      }
-      // accessibility label
-      const label = (o['accessibility'] as Record<string, unknown> | undefined)
-        ?.['accessibilityData'] as Record<string, unknown> | undefined;
-      if (typeof label?.['label'] === 'string' && label['label'].length > 4) {
-        const l = label['label'] as string;
-        if (!seen.has(l)) { seen.add(l); titles.push(l); }
-      }
-      Object.values(o).forEach(v => walk(v, depth + 1));
-    }
-    walk(data);
-  } catch { /* 파싱 실패 무시 */ }
-  return titles;
-}
-
-// 단순 HTML에서 title 텍스트 추출 (ytInitialData 없을 때 fallback)
-function parsePlainTitles(html: string): string[] {
-  const raw = html.match(/"title"\s*:\s*"([^"]{5,100})"/g) ?? [];
-  return raw.map(m => m.replace(/"title"\s*:\s*"/, '').replace(/"$/, ''));
-}
-
-// 프록시 목록 (순서대로 시도)
-const PROXIES = [
-  (url: string) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
-  (url: string) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,
-  (url: string) => `https://thingproxy.freeboard.io/fetch/${encodeURIComponent(url)}`,
+// Invidious 공개 인스턴스 목록 (순서대로 시도)
+const INVIDIOUS_INSTANCES = [
+  'https://inv.nadeko.net',
+  'https://invidious.lunar.icu',
+  'https://invidious.privacyredirect.com',
+  'https://iv.ggtyler.dev',
+  'https://yt.artemislena.eu',
+  'https://invidious.nerdvpn.de',
 ];
 
-async function fetchViaProxies(targetUrl: string, timeoutMs = 9000): Promise<string> {
-  for (const makeProxy of PROXIES) {
+interface InvidiousVideo {
+  type?: string;
+  title?: string;
+  videoId?: string;
+  author?: string;
+  viewCount?: number;
+}
+
+// Invidious API로 YouTube 검색
+async function searchViaInvidious(keywords: string): Promise<string[]> {
+  const q = encodeURIComponent(keywords);
+
+  for (const instance of INVIDIOUS_INSTANCES) {
     try {
-      const proxyUrl = makeProxy(targetUrl);
-      const res = await fetch(proxyUrl, {
-        signal: AbortSignal.timeout(timeoutMs),
-        headers: { 'Accept': 'text/html,*/*', 'Accept-Language': 'ko-KR,ko;q=0.9' },
+      const url = `${instance}/api/v1/search?q=${q}&type=video&page=1&fields=title,type,videoId`;
+      const res = await fetch(url, {
+        signal: AbortSignal.timeout(7000),
+        headers: { 'Accept': 'application/json' },
       });
       if (!res.ok) continue;
-      const text = await res.text();
-      if (text.length > 500) return text; // 의미있는 응답
-    } catch { /* 다음 프록시 시도 */ }
+
+      const data = await res.json() as InvidiousVideo[];
+      if (!Array.isArray(data)) continue;
+
+      const titles = data
+        .filter(v => v.type === 'video' && typeof v.title === 'string')
+        .map(v => v.title as string)
+        .filter(t => t.length > 3);
+
+      if (titles.length > 0) return titles; // 성공
+    } catch { /* 다음 인스턴스 */ }
   }
-  throw new Error('모든 프록시 실패');
+  throw new Error('모든 Invidious 인스턴스 실패');
+}
+
+// YouTube Suggest API (fallback — 토픽 포화도 간접 측정)
+// 자동완성 제안 수로 주제가 얼마나 많이 다뤄지는지 파악
+async function searchViaSuggest(keywords: string): Promise<string[]> {
+  const q = encodeURIComponent(keywords);
+  // JSONP 방식 → fetch로 직접 접근 가능 (CORS 허용)
+  const url = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${q}&hl=ko`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) return [];
+  // 응답: ["query", ["suggestion1","suggestion2",...]]
+  const data = await res.json() as [string, string[]];
+  return Array.isArray(data[1]) ? data[1] : [];
 }
 
 export async function verifyTitleOnYouTube(title: string): Promise<VerifyResult> {
   const keywords = extractSearchKeywords(title);
   if (!keywords) return { status: 'error', detail: '키워드 추출 실패', count: 0 };
 
-  // ── YouTube 검색 URL 직접 크롤링 ──────────────────────
-  const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(keywords)}&hl=ko`;
+  const kwWords = keywords.split(' ').filter(w => w.length >= 2);
 
+  // ── 1차: Invidious API (실제 영상 제목 기반) ──────────────
   try {
-    const html = await fetchViaProxies(ytSearchUrl);
+    const videoTitles = await searchViaInvidious(keywords);
 
-    // ytInitialData JSON 파싱으로 실제 영상 제목 추출
-    let videoTitles = parseYtTitles(html);
-    if (videoTitles.length === 0) videoTitles = parsePlainTitles(html);
+    // 키워드 유사도 계산
+    const scored = videoTitles.map(t => {
+      const matchCount = kwWords.filter(k => t.includes(k)).length;
+      return { t, score: kwWords.length > 0 ? matchCount / kwWords.length : 0 };
+    }).filter(x => x.score >= 0.4);
 
-    if (videoTitles.length === 0) {
-      // HTML은 받았지만 제목 파싱 실패 → 유튜브 링크 수로 판단
-      const watchLinks = (html.match(/\/watch\?v=/g) ?? []).length;
-      if (watchLinks === 0) {
-        return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능! 🎯', count: 0 };
-      }
+    if (scored.length === 0) {
       return {
-        status: watchLinks >= 5 ? 'exists' : 'similar',
-        detail: `유사 영상 약 ${watchLinks}개 감지됨`,
-        count: watchLinks,
+        status: 'unique',
+        detail: `유사 영상 없음 — 알고리즘 선점 가능! 🎯 (${videoTitles.length}개 검사)`,
+        count: 0,
       };
     }
 
-    // 키워드 매칭 유사도 계산
-    const kwWords = keywords.split(' ').filter(w => w.length >= 2);
-    const scored = videoTitles
-      .filter(t => t.length > 4 && t.length < 120)
-      .map(t => {
-        const matchCount = kwWords.filter(k => t.includes(k)).length;
-        return { t, score: matchCount / kwWords.length };
-      })
-      .filter(x => x.score >= 0.4); // 40% 이상 키워드 일치
-
-    if (scored.length === 0) {
-      return { status: 'unique', detail: '유사 영상 없음 — 알고리즘 선점 가능! 🎯', count: 0 };
-    }
-
-    const topMatch = scored.sort((a, b) => b.score - a.score)[0];
+    const top = scored.sort((a, b) => b.score - a.score)[0];
     const count = scored.length;
 
-    if (topMatch.score >= 0.75 || count >= 4) {
+    if (top.score >= 0.75 || count >= 4) {
       return {
         status: 'exists',
-        detail: `유사 영상 ${count}개 — 예: "${topMatch.t.slice(0, 38)}..."`,
+        detail: `유사 영상 ${count}개 — "${top.t.slice(0, 36)}..."`,
         count,
       };
     }
     return {
       status: 'similar',
-      detail: `유사 가능성 ${count}개 — 각도 조정 권장`,
+      detail: `유사 가능성 ${count}개 — 제목 각도 조정 권장`,
       count,
     };
 
-  } catch (_e) {
-    // 모든 프록시 실패 → 에러 표시
+  } catch {
+    // Invidious 전부 실패 시 → Suggest API fallback
+  }
+
+  // ── 2차: YouTube Suggest API (토픽 포화도) ────────────────
+  try {
+    const suggestions = await searchViaSuggest(keywords);
+
+    // 제안 수가 많을수록 포화된 주제
+    const matchingSuggestions = suggestions.filter(s =>
+      kwWords.filter(k => s.includes(k)).length >= 1
+    );
+
+    if (matchingSuggestions.length === 0) {
+      return {
+        status: 'unique',
+        detail: '자동완성 제안 없음 — 희귀 주제 가능성 높음 🎯',
+        count: 0,
+      };
+    }
+    if (matchingSuggestions.length >= 5) {
+      return {
+        status: 'exists',
+        detail: `검색 제안 포화 (${matchingSuggestions.length}개) — 경쟁 많은 주제`,
+        count: matchingSuggestions.length,
+      };
+    }
+    return {
+      status: 'similar',
+      detail: `검색 제안 ${matchingSuggestions.length}개 — 비슷한 주제 존재`,
+      count: matchingSuggestions.length,
+    };
+
+  } catch {
     return {
       status: 'error',
-      detail: '프록시 연결 실패 — 잠시 후 재시도',
+      detail: '네트워크 오류 — 재시도 버튼을 눌러주세요',
       count: 0,
     };
   }
