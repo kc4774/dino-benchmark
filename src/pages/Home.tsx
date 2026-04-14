@@ -76,7 +76,7 @@ function ApiKeyModal({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Settings size={15} className="text-white"/>
-            <span className="font-bold text-white">Google API 키 설정</span>
+            <span className="font-bold text-white">API 키 설정</span>
           </div>
           <button onClick={onClose} className="text-white/40 hover:text-white"><X size={15}/></button>
         </div>
@@ -85,7 +85,7 @@ function ApiKeyModal({ onClose }: { onClose: () => void }) {
         <div className="flex gap-2 mb-5">
           {[
             { id:'yt'     as const, icon:'🎥', label:'YouTube API',  active: hasApiKey()    },
-            { id:'gemini' as const, icon:'🤖', label:'Gemini AI',    active: hasGeminiKey() },
+            { id:'gemini' as const, icon:'🤖', label:'OpenRouter AI', active: hasGeminiKey() },
           ].map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
               className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5
@@ -131,15 +131,16 @@ function ApiKeyModal({ onClose }: { onClose: () => void }) {
           {/* Gemini 탭 */}
           {tab === 'gemini' && (<>
             <div className="bg-purple-500/10 border border-purple-500/25 rounded-xl p-3 text-xs">
-              <p className="text-white font-bold mb-1">🤖 Gemini AI = 광고주 친화적 제목 자동 생성</p>
+              <p className="text-white font-bold mb-1">🤖 OpenRouter AI (Gemini 2.5 Flash) = 광고주 친화적 제목 자동 생성</p>
               <p className="text-white/50">
                 유튜브 광고주 친화 가이드라인을 AI가 자동 적용<br/>
-                <span className="text-white font-bold">하루 1,500건 완전 무료</span> · 신용카드 불필요
+                <span className="text-white font-bold">디노 v5.5와 동일한 OpenRouter 구조</span> · 저렴한 크레딧 방식
               </p>
             </div>
             {[
-              { step:1, title:'Google AI Studio 접속', link:'https://aistudio.google.com/apikey', linkText:'aistudio.google.com 바로가기', desc:'Google 계정으로 로그인 (YouTube API와 같은 계정 가능)' },
-              { step:2, title:'API 키 발급', desc:'"Create API key" 버튼 클릭 → 프로젝트 선택 → 키 복사' },
+              { step:1, title:'회원가입', link:'https://openrouter.ai/keys', linkText:'openrouter.ai/keys 바로가기', desc:'Google/GitHub 계정으로 빠르게 가입 가능' },
+              { step:2, title:'API 키 발급', desc:'Keys 메뉴 → Create Key 클릭 → sk-or-로 시작하는 키 복사' },
+              { step:3, title:'크레딧 충전', desc:'Credits 메뉴 → Gemini 2.5 Flash는 매우 저렴 (아주 적은 비용)' },
             ].map(s => (
               <div key={s.step} className="flex gap-3">
                 <span className="w-5 h-5 rounded-full bg-purple-400 text-black text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
@@ -151,10 +152,10 @@ function ApiKeyModal({ onClose }: { onClose: () => void }) {
               </div>
             ))}
             <div className="pt-3 border-t border-white/10">
-              <p className="text-xs text-white/50 mb-2">발급받은 Gemini API 키 입력</p>
+              <p className="text-xs text-white/50 mb-2">OpenRouter API 키 입력 (sk-or-로 시작)</p>
               <input type="password" value={gmKey} onChange={e => setGmKey(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && save()}
-                placeholder="AIzaSy..."
+                placeholder="sk-or-v3-..."
                 className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
             </div>
             {hasGeminiKey() && <button onClick={() => { clearGeminiKey(); setGmKey(''); }} className="text-xs text-red-400 hover:text-red-300">키 삭제</button>}
@@ -189,7 +190,7 @@ function SatBadge({ sat, count }: { sat: string; count: number }) {
 
 // ── Title Card ────────────────────────────────────────────────────────────
 function TitleCard({ item, index }: { item: GeneratedTitle; index: number }) {
-  const isAI = item.verifyMethod === 'gemini';
+  const isAI = item.verifyMethod === 'gemini' || item.verifyMethod === 'openrouter';
   return (
     <motion.div initial={{ opacity:0, y:10 }} animate={{ opacity:1, y:0 }} transition={{ delay: index * 0.04 }}
       className={`border rounded-xl p-4 hover:bg-white/8 transition-all ${isAI ? 'bg-purple-500/5 border-purple-500/20 hover:border-purple-500/35' : 'bg-white/5 border-white/10 hover:border-white/20'}`}>
@@ -269,13 +270,13 @@ export default function Home() {
     if (!angleResult) return;
     const gapAngles = angleResult.gaps;
     if (hasGeminiKey()) {
-      setLoading(true); setLoadMsg('🤖 Gemini AI로 광고주 친화적 제목 생성 중...');
+      setLoading(true); setLoadMsg('🤖 OpenRouter AI (Gemini 2.5 Flash)로 제목 생성 중...');
       try {
         const aiTitles = await generateWithGemini(selectedKw, gapAngles);
         setTitles(aiTitles); setGenResult({ titles: aiTitles, totalGenerated: aiTitles.length, dedupRemoved: 0 });
         setStep(4);
       } catch(e) {
-        setError(`Gemini 오류: ${String(e)} → 템플릿으로 대체합니다`);
+        setError(`OpenRouter 오류: ${String(e)} → 템플릿으로 대체합니다`);
         const r = generateTitles(selectedKw, gapAngles.map(g => g.strategyId));
         setTitles(r.titles); setGenResult(r); setStep(4);
       } finally { setLoading(false); setLoadMsg(''); }
@@ -307,13 +308,13 @@ export default function Home() {
       <header className="border-b border-white/10 px-5 py-4 flex items-center justify-between">
         <div>
           <h1 className="text-base font-black text-white">🦕 디노 역벤치마킹 생성기</h1>
-          <p className="text-xs text-white/35 mt-0.5">뜨는 주제 → 공백 각도 → {geminiOk ? '🤖 AI 제목' : '📋 제목'}</p>
+          <p className="text-xs text-white/35 mt-0.5">뜨는 주제 → 공백 각도 → {geminiOk ? '🤖 AI 제목 (OpenRouter)' : '📋 제목'}</p>
         </div>
         <button onClick={() => setModal(true)}
           className={`flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl font-bold transition-all border
             ${apiOk ? 'border-white/15 bg-white/5 text-white/50 hover:bg-white/10' : 'border-white bg-white text-black hover:bg-gray-100'}`}>
           <Key size={11}/>
-          {apiOk ? `API ✓ ${geminiOk ? '· AI ✓' : '· AI 미등록'}` : 'API 키 등록'}
+          {apiOk ? `YT API ✓ ${geminiOk ? '· OR AI ✓' : '· AI 미등록'}` : 'API 키 등록'}
         </button>
       </header>
 
