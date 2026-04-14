@@ -14,7 +14,7 @@ import {
   analyzeBlogAngles, fetchBlogTrendKeywords,
   searchNaver, searchGoogle,
   mergeCrossPlatform, extractYtAngleCounts,
-  getGoogleKey, getGoogleCx, getNaverClientId, getNaverWorkerUrl,
+  getGoogleKey, getGoogleCx, getNaverClientId, getNaverClientSec, getNaverWorkerUrl,
   saveGoogleKeys, saveNaverKeys, clearGoogleKeys, clearNaverKeys,
   hasGoogleKey, hasNaverKey,
   type BlogPlatform, type CrossPlatformResult, type BlogAngleResult,
@@ -108,14 +108,14 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   const [gKey,      setGKey]     = useState(getGoogleKey());
   const [gCx,       setGCx]      = useState(getGoogleCx());
   const [nId,       setNId]      = useState(getNaverClientId());
-  const [nSec,      setNSec]     = useState('');
+  const [nSec,      setNSec]     = useState(getNaverClientSec());
   const [nWorker,   setNWorker]  = useState(getNaverWorkerUrl());
   const [saved,     setSaved]    = useState(false);
 
   const save = () => {
     if (tab === 'yt')    { saveApiKey(ytKey); }
     if (tab === 'google'){ saveGoogleKeys(gKey, gCx); }
-    if (tab === 'naver') { saveNaverKeys(nId, nSec, nWorker); }
+    if (tab === 'naver') { saveNaverKeys(nId, nSec.trim() || getNaverClientSec(), nWorker); }
     setSaved(true); setTimeout(() => setSaved(false), 1200);
   };
 
