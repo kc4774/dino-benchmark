@@ -67,6 +67,40 @@ function StepBar({ current }: { current: number }) {
   );
 }
 
+// ── Cloudflare Worker 코드 복사 박스 ─────────────────────────────────────
+const CF_WORKER_CODE = `addEventListener('fetch', e => e.respondWith(handle(e.request)))
+async function handle(req) {
+  const u = new URL(req.url)
+  const q = u.searchParams.get('q')
+  const cid = u.searchParams.get('cid')
+  const csec = u.searchParams.get('csec')
+  const r = await fetch(
+    \`https://openapi.naver.com/v1/search/blog.json?query=\${encodeURIComponent(q)}&display=100\`,
+    { headers: { 'X-Naver-Client-Id': cid, 'X-Naver-Client-Secret': csec } }
+  )
+  return new Response(await r.text(), {
+    headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+  })
+}`;
+
+function CfWorkerCode() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="rounded-xl border border-white/15 overflow-hidden">
+      <div className="flex items-center justify-between px-3 py-2 bg-white/5 border-b border-white/10">
+        <span className="text-[10px] text-white/50 font-bold">📋 Worker 코드 — 전체 복사 후 붙여넣기</span>
+        <button
+          onClick={() => { navigator.clipboard.writeText(CF_WORKER_CODE); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
+          className={`flex items-center gap-1 text-[10px] px-2 py-1 rounded-lg font-bold transition-all
+            ${copied ? 'bg-green-500/20 text-green-300' : 'bg-white text-black hover:bg-gray-100'}`}>
+          {copied ? '✓ 복사됨' : '복사'}
+        </button>
+      </div>
+      <pre className="p-3 text-[10px] text-white/50 overflow-x-auto leading-relaxed bg-black">{CF_WORKER_CODE}</pre>
+    </div>
+  );
+}
+
 // ── Settings Modal (탭 형식) ───────────────────────────────────────────────
 function SettingsModal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<'yt' | 'naver' | 'google'>('yt');
@@ -115,56 +149,142 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
 
         {/* YouTube */}
         {tab === 'yt' && (
-          <div className="space-y-3">
-            <p className="text-white/40 text-xs leading-relaxed">Google Cloud Console → YouTube Data API v3 → 사용자 인증 정보에서 발급<br/>하루 <span className="text-white font-bold">10,000유닛 무료</span> · 트렌드 탐색 1회 ≈ 300유닛</p>
-            <input type="password" value={ytKey} onChange={e => setYtKey(e.target.value)} placeholder="AIza..."
-              className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+          <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
+            <div className="bg-white/5 rounded-xl p-3 text-xs text-white/50">
+              🎥 <span className="text-white font-bold">하루 10,000유닛 무료</span> · 트렌드 탐색 1회 약 300유닛 소모
+            </div>
+            {[
+              { step:1, title:'Google 계정으로 접속', link:'https://console.cloud.google.com', linkText:'console.cloud.google.com 열기', desc:'Google 계정만 있으면 됩니다. 신용카드 없이도 무료 사용 가능합니다.' },
+              { step:2, title:'새 프로젝트 만들기', desc:'상단 "프로젝트 선택" → "새 프로젝트" → 이름 아무거나 입력 → "만들기"' },
+              { step:3, title:'YouTube Data API v3 활성화', link:'https://console.cloud.google.com/apis/library/youtube.googleapis.com', linkText:'YouTube API 바로가기', desc:'위 링크 클릭 → "사용" 버튼 클릭' },
+              { step:4, title:'API 키 발급', link:'https://console.cloud.google.com/apis/credentials', linkText:'사용자 인증 정보 바로가기', desc:'"+ 사용자 인증 정보 만들기" → "API 키" 선택 → 키 복사' },
+            ].map(s => (
+              <div key={s.step} className="flex gap-3">
+                <span className="w-5 h-5 rounded-full bg-white text-black text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
+                <div className="flex-1">
+                  <p className="text-white font-bold text-xs mb-0.5">{s.title}</p>
+                  {s.link && <a href={s.link} target="_blank" rel="noopener" className="text-[10px] text-blue-400 underline hover:text-blue-300 block mb-1">🔗 {s.linkText}</a>}
+                  <p className="text-white/40 text-[10px] leading-relaxed">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+            <div className="pt-2 border-t border-white/10">
+              <p className="text-xs text-white/50 mb-2">발급받은 API 키 입력</p>
+              <input type="password" value={ytKey} onChange={e => setYtKey(e.target.value)} placeholder="AIzaSy..."
+                className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+            </div>
             {hasApiKey() && <button onClick={() => { clearYtKey(); setYtKey(''); }} className="text-xs text-red-400 hover:text-red-300">키 삭제</button>}
           </div>
         )}
 
         {/* 네이버 */}
         {tab === 'naver' && (
-          <div className="space-y-3">
-            <p className="text-white/40 text-xs leading-relaxed">
-              ① <a href="https://developers.naver.com" target="_blank" rel="noopener" className="text-white/70 underline">developers.naver.com</a> → 애플리케이션 등록 → 블로그 검색 API<br/>
-              ② Cloudflare Worker 무료 배포 필요 (CORS 우회용)<br/>
-              하루 <span className="text-white font-bold">25,000건 무료</span>
-            </p>
-            <input type="text" value={nId} onChange={e => setNId(e.target.value)} placeholder="Naver Client ID"
-              className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
-            <input type="password" value={nSec} onChange={e => setNSec(e.target.value)} placeholder="Naver Client Secret"
-              className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
-            <input type="text" value={nWorker} onChange={e => setNWorker(e.target.value)} placeholder="https://your-worker.workers.dev"
-              className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
-            <details className="text-xs text-white/30">
-              <summary className="cursor-pointer hover:text-white/50">Cloudflare Worker 코드 보기</summary>
-              <pre className="mt-2 p-3 bg-white/5 rounded-lg text-[10px] overflow-x-auto text-white/50">{`addEventListener('fetch', e => e.respondWith(handle(e.request)))
-async function handle(req) {
-  const u = new URL(req.url)
-  const r = await fetch(
-    \`https://openapi.naver.com/v1/search/blog.json?query=\${encodeURIComponent(u.searchParams.get('q'))}&display=100\`,
-    { headers: { 'X-Naver-Client-Id': u.searchParams.get('cid'), 'X-Naver-Client-Secret': u.searchParams.get('csec') } }
-  )
-  return new Response(await r.text(), { headers: { 'Content-Type':'application/json','Access-Control-Allow-Origin':'*' } })
-}`}</pre>
-            </details>
+          <div className="space-y-4 max-h-96 overflow-y-auto pr-1">
+            <div className="bg-white/5 rounded-xl p-3 text-xs text-white/50">
+              📝 <span className="text-white font-bold">하루 25,000건 무료</span> · 총 3단계 (5~10분 소요)
+            </div>
+
+            {/* PART A: Cloudflare Worker */}
+            <p className="text-xs text-white font-black">PART A — Cloudflare Worker 만들기 (중계 서버)</p>
+            <p className="text-[10px] text-white/35 -mt-2">네이버 API는 브라우저에서 직접 호출이 안 돼서 무료 중계 서버가 필요합니다</p>
+            {[
+              { step:1, title:'Cloudflare 무료 가입', link:'https://dash.cloudflare.com/sign-up', linkText:'cloudflare.com 가입하기', desc:'이메일·비밀번호만 입력. 신용카드 불필요. 무료 플랜 선택.' },
+              { step:2, title:'Workers 새로 만들기', link:'https://dash.cloudflare.com/?to=/:account/workers-and-pages/create/workers/new', linkText:'Workers 만들기 바로가기', desc:'로그인 후 왼쪽 메뉴 "Workers & Pages" → "Create" → "Create Worker" → 이름 아무거나 (예: naver-blog) → "Deploy" 클릭' },
+              { step:3, title:'코드 교체하기', desc:'"Edit code" 버튼 클릭 → 기존 코드 전체 선택(Ctrl+A) 후 삭제 → 아래 코드 복사해서 붙여넣기 → "Deploy" 클릭' },
+            ].map(s => (
+              <div key={s.step} className="flex gap-3">
+                <span className="w-5 h-5 rounded-full bg-white text-black text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
+                <div className="flex-1">
+                  <p className="text-white font-bold text-xs mb-0.5">{s.title}</p>
+                  {s.link && <a href={s.link} target="_blank" rel="noopener" className="text-[10px] text-blue-400 underline hover:text-blue-300 block mb-1">🔗 {s.linkText}</a>}
+                  <p className="text-white/40 text-[10px] leading-relaxed">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+
+            {/* Worker 코드 복사 박스 */}
+            <CfWorkerCode />
+
+            <div className="flex gap-3">
+              <span className="w-5 h-5 rounded-full bg-white text-black text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">4</span>
+              <div className="flex-1">
+                <p className="text-white font-bold text-xs mb-0.5">Worker URL 복사</p>
+                <p className="text-white/40 text-[10px] leading-relaxed">배포 완료 후 화면 상단에 URL이 표시됩니다<br/>예: <span className="text-white/60">https://naver-blog.내이름.workers.dev</span><br/>이 URL을 아래 입력창에 붙여넣으세요</p>
+              </div>
+            </div>
+
+            {/* PART B: Naver API */}
+            <p className="text-xs text-white font-black pt-2 border-t border-white/10">PART B — 네이버 API 키 발급</p>
+            {[
+              { step:5, title:'네이버 개발자 센터 접속', link:'https://developers.naver.com/apps/#/register', linkText:'애플리케이션 등록 바로가기', desc:'네이버 계정으로 로그인 → "Application" → "애플리케이션 등록"' },
+              { step:6, title:'애플리케이션 설정', desc:'애플리케이션 이름: 아무거나\n사용 API: "검색" 체크\n비로그인 오픈 API 서비스 환경: "WEB 설정" → URL에 위에서 복사한 Worker URL 입력\n→ 등록' },
+              { step:7, title:'Client ID · Secret 복사', desc:'등록 완료 후 "내 애플리케이션" 목록에서 Client ID, Client Secret 복사' },
+            ].map(s => (
+              <div key={s.step} className="flex gap-3">
+                <span className="w-5 h-5 rounded-full bg-white/20 text-white text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
+                <div className="flex-1">
+                  <p className="text-white font-bold text-xs mb-0.5">{s.title}</p>
+                  {s.link && <a href={s.link} target="_blank" rel="noopener" className="text-[10px] text-blue-400 underline hover:text-blue-300 block mb-1">🔗 {s.linkText}</a>}
+                  <p className="text-white/40 text-[10px] leading-relaxed whitespace-pre-line">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+
+            <div className="pt-3 border-t border-white/10 space-y-2">
+              <p className="text-xs text-white/50 mb-1">발급받은 정보 입력</p>
+              <input type="text" value={nId} onChange={e => setNId(e.target.value)} placeholder="Client ID"
+                className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+              <input type="password" value={nSec} onChange={e => setNSec(e.target.value)} placeholder="Client Secret"
+                className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+              <input type="text" value={nWorker} onChange={e => setNWorker(e.target.value)} placeholder="https://naver-blog.내이름.workers.dev"
+                className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+            </div>
             {hasNaverKey() && <button onClick={() => { clearNaverKeys(); setNId(''); setNSec(''); setNWorker(''); }} className="text-xs text-red-400 hover:text-red-300">키 삭제</button>}
           </div>
         )}
 
         {/* 구글 */}
         {tab === 'google' && (
-          <div className="space-y-3">
-            <p className="text-white/40 text-xs leading-relaxed">
-              ① <a href="https://console.cloud.google.com" target="_blank" rel="noopener" className="text-white/70 underline">Google Cloud Console</a> → Custom Search API 키 발급<br/>
-              ② <a href="https://cse.google.com" target="_blank" rel="noopener" className="text-white/70 underline">cse.google.com</a> → 검색엔진 생성 → cx(검색엔진 ID) 복사<br/>
-              하루 <span className="text-white font-bold">100건 무료</span>
-            </p>
-            <input type="password" value={gKey} onChange={e => setGKey(e.target.value)} placeholder="Google API Key (AIza...)"
-              className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
-            <input type="text" value={gCx} onChange={e => setGCx(e.target.value)} placeholder="검색엔진 ID (cx: 0123456...)"
-              className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+          <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
+            <div className="bg-white/5 rounded-xl p-3 text-xs text-white/50">
+              🔍 <span className="text-white font-bold">하루 100건 무료</span> · API 키 + 검색엔진 ID 2개 필요
+            </div>
+            <p className="text-[10px] text-white/35">PART A — API 키 발급</p>
+            {[
+              { step:1, title:'Google Cloud Console 접속', link:'https://console.cloud.google.com', linkText:'console.cloud.google.com 열기', desc:'Google 계정으로 로그인. 신용카드 없이 무료 사용 가능.' },
+              { step:2, title:'Custom Search API 활성화', link:'https://console.cloud.google.com/apis/library/customsearch.googleapis.com', linkText:'Custom Search API 바로가기', desc:'위 링크 클릭 → "사용" 버튼 클릭' },
+              { step:3, title:'API 키 발급', link:'https://console.cloud.google.com/apis/credentials', linkText:'사용자 인증 정보 바로가기', desc:'"+ 사용자 인증 정보 만들기" → "API 키" 선택 → 키 복사' },
+            ].map(s => (
+              <div key={s.step} className="flex gap-3">
+                <span className="w-5 h-5 rounded-full bg-white text-black text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
+                <div className="flex-1">
+                  <p className="text-white font-bold text-xs mb-0.5">{s.title}</p>
+                  {s.link && <a href={s.link} target="_blank" rel="noopener" className="text-[10px] text-blue-400 underline hover:text-blue-300 block mb-1">🔗 {s.linkText}</a>}
+                  <p className="text-white/40 text-[10px] leading-relaxed">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+            <p className="text-[10px] text-white/35 pt-2 border-t border-white/10">PART B — 검색엔진 ID(cx) 발급</p>
+            {[
+              { step:4, title:'검색엔진 만들기', link:'https://programmablesearchengine.google.com/controlpanel/create', linkText:'Programmable Search Engine 바로가기', desc:'"사이트 검색" 항목에 "*.tistory.com *.blog.naver.com" 입력 → "만들기"' },
+              { step:5, title:'검색엔진 ID 복사', desc:'"수정" 버튼 → "기본사항" 탭 → "검색엔진 ID (cx)" 복사\n예: 0123456789abcdef0' },
+            ].map(s => (
+              <div key={s.step} className="flex gap-3">
+                <span className="w-5 h-5 rounded-full bg-white/20 text-white text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
+                <div className="flex-1">
+                  <p className="text-white font-bold text-xs mb-0.5">{s.title}</p>
+                  {s.link && <a href={s.link} target="_blank" rel="noopener" className="text-[10px] text-blue-400 underline hover:text-blue-300 block mb-1">🔗 {s.linkText}</a>}
+                  <p className="text-white/40 text-[10px] leading-relaxed whitespace-pre-line">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+            <div className="pt-3 border-t border-white/10 space-y-2">
+              <p className="text-xs text-white/50 mb-1">발급받은 정보 입력</p>
+              <input type="password" value={gKey} onChange={e => setGKey(e.target.value)} placeholder="API 키 (AIzaSy...)"
+                className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+              <input type="text" value={gCx} onChange={e => setGCx(e.target.value)} placeholder="검색엔진 ID (cx)"
+                className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+            </div>
             {hasGoogleKey() && <button onClick={() => { clearGoogleKeys(); setGKey(''); setGCx(''); }} className="text-xs text-red-400 hover:text-red-300">키 삭제</button>}
           </div>
         )}
