@@ -11,6 +11,10 @@ import {
   CATEGORIES,
   type AngleResult,
 } from '@/lib/youtube';
+import {
+  generateWithGemini,
+  getGeminiKey, saveGeminiKey, clearGeminiKey, hasGeminiKey,
+} from '@/lib/gemini';
 
 // ── CopyBtn ────────────────────────────────────────────────────────────────
 function CopyBtn({ text }: { text: string }) {
@@ -51,11 +55,14 @@ function StepBar({ current }: { current: number }) {
 
 // ── API Key Modal ──────────────────────────────────────────────────────────
 function ApiKeyModal({ onClose }: { onClose: () => void }) {
+  const [tab,   setTab]   = useState<'yt'|'gemini'>('yt');
   const [ytKey, setYtKey] = useState(getApiKey());
+  const [gmKey, setGmKey] = useState(getGeminiKey());
   const [saved, setSaved] = useState(false);
 
   const save = () => {
-    saveApiKey(ytKey);
+    if (tab === 'yt')     saveApiKey(ytKey);
+    if (tab === 'gemini') saveGeminiKey(gmKey);
     setSaved(true);
     setTimeout(() => { setSaved(false); onClose(); }, 900);
   };
@@ -66,51 +73,97 @@ function ApiKeyModal({ onClose }: { onClose: () => void }) {
       <motion.div initial={{ scale:.92, y:20 }} animate={{ scale:1, y:0 }} exit={{ scale:.92 }}
         className="bg-black border border-white/20 rounded-2xl p-6 w-full max-w-lg">
 
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Settings size={15} className="text-white"/>
-            <span className="font-bold text-white">🎥 YouTube API 키 설정</span>
+            <span className="font-bold text-white">Google API 키 설정</span>
           </div>
           <button onClick={onClose} className="text-white/40 hover:text-white"><X size={15}/></button>
         </div>
 
-        <div className="space-y-4 max-h-96 overflow-y-auto pr-1">
-          <div className="bg-white/5 rounded-xl p-3 text-xs text-white/50">
-            🎥 <span className="text-white font-bold">하루 10,000유닛 무료</span> · 트렌드 탐색 1회 약 300유닛 소모
-          </div>
-
+        {/* 탭 */}
+        <div className="flex gap-2 mb-5">
           {[
-            { step:1, title:'Google 계정으로 접속', link:'https://console.cloud.google.com', linkText:'console.cloud.google.com 열기', desc:'Google 계정만 있으면 됩니다. 신용카드 없이도 무료 사용 가능합니다.' },
-            { step:2, title:'새 프로젝트 만들기', desc:'상단 "프로젝트 선택" → "새 프로젝트" → 이름 아무거나 입력 → "만들기"' },
-            { step:3, title:'YouTube Data API v3 활성화', link:'https://console.cloud.google.com/apis/library/youtube.googleapis.com', linkText:'YouTube API 바로가기', desc:'위 링크 클릭 → "사용" 버튼 클릭' },
-            { step:4, title:'API 키 발급', link:'https://console.cloud.google.com/apis/credentials', linkText:'사용자 인증 정보 바로가기', desc:'"+ 사용자 인증 정보 만들기" → "API 키" 선택 → 키 복사' },
-          ].map(s => (
-            <div key={s.step} className="flex gap-3">
-              <span className="w-5 h-5 rounded-full bg-white text-black text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
-              <div className="flex-1">
-                <p className="text-white font-bold text-xs mb-0.5">{s.title}</p>
-                {s.link && <a href={s.link} target="_blank" rel="noopener" className="text-[10px] text-blue-400 underline hover:text-blue-300 block mb-1">🔗 {s.linkText}</a>}
-                <p className="text-white/40 text-[10px] leading-relaxed">{s.desc}</p>
-              </div>
-            </div>
+            { id:'yt'     as const, icon:'🎥', label:'YouTube API',  active: hasApiKey()    },
+            { id:'gemini' as const, icon:'🤖', label:'Gemini AI',    active: hasGeminiKey() },
+          ].map(t => (
+            <button key={t.id} onClick={() => setTab(t.id)}
+              className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5
+                ${tab === t.id ? 'bg-white text-black' : 'bg-white/5 text-white/50 hover:bg-white/10'}`}>
+              {t.icon} {t.label}
+              {t.active && <span className="w-1.5 h-1.5 rounded-full bg-green-400"/>}
+            </button>
           ))}
+        </div>
 
-          <div className="pt-3 border-t border-white/10">
-            <p className="text-xs text-white/50 mb-2">발급받은 API 키 입력</p>
-            <input type="password" value={ytKey} onChange={e => setYtKey(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && save()}
-              placeholder="AIzaSy..."
-              className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
-          </div>
-          {hasApiKey() && (
-            <button onClick={() => { clearYtKey(); setYtKey(''); }}
-              className="text-xs text-red-400 hover:text-red-300">키 삭제</button>
-          )}
+        <div className="space-y-4 max-h-96 overflow-y-auto pr-1">
+
+          {/* YouTube 탭 */}
+          {tab === 'yt' && (<>
+            <div className="bg-white/5 rounded-xl p-3 text-xs text-white/50">
+              🎥 <span className="text-white font-bold">하루 10,000유닛 무료</span> · 트렌드 탐색 1회 약 300유닛 소모
+            </div>
+            {[
+              { step:1, title:'Google 계정으로 접속', link:'https://console.cloud.google.com', linkText:'console.cloud.google.com 열기', desc:'Google 계정만 있으면 됩니다. 신용카드 없이도 무료 사용 가능합니다.' },
+              { step:2, title:'새 프로젝트 만들기', desc:'상단 "프로젝트 선택" → "새 프로젝트" → 이름 아무거나 입력 → "만들기"' },
+              { step:3, title:'YouTube Data API v3 활성화', link:'https://console.cloud.google.com/apis/library/youtube.googleapis.com', linkText:'YouTube API 바로가기', desc:'위 링크 클릭 → "사용" 버튼 클릭' },
+              { step:4, title:'API 키 발급', link:'https://console.cloud.google.com/apis/credentials', linkText:'사용자 인증 정보 바로가기', desc:'"+ 사용자 인증 정보 만들기" → "API 키" 선택 → 키 복사' },
+            ].map(s => (
+              <div key={s.step} className="flex gap-3">
+                <span className="w-5 h-5 rounded-full bg-white text-black text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
+                <div className="flex-1">
+                  <p className="text-white font-bold text-xs mb-0.5">{s.title}</p>
+                  {s.link && <a href={s.link} target="_blank" rel="noopener" className="text-[10px] text-blue-400 underline hover:text-blue-300 block mb-1">🔗 {s.linkText}</a>}
+                  <p className="text-white/40 text-[10px] leading-relaxed">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+            <div className="pt-3 border-t border-white/10">
+              <p className="text-xs text-white/50 mb-2">발급받은 API 키 입력</p>
+              <input type="password" value={ytKey} onChange={e => setYtKey(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && save()}
+                placeholder="AIzaSy..."
+                className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+            </div>
+            {hasApiKey() && <button onClick={() => { clearYtKey(); setYtKey(''); }} className="text-xs text-red-400 hover:text-red-300">키 삭제</button>}
+          </>)}
+
+          {/* Gemini 탭 */}
+          {tab === 'gemini' && (<>
+            <div className="bg-purple-500/10 border border-purple-500/25 rounded-xl p-3 text-xs">
+              <p className="text-white font-bold mb-1">🤖 Gemini AI = 광고주 친화적 제목 자동 생성</p>
+              <p className="text-white/50">
+                유튜브 광고주 친화 가이드라인을 AI가 자동 적용<br/>
+                <span className="text-white font-bold">하루 1,500건 완전 무료</span> · 신용카드 불필요
+              </p>
+            </div>
+            {[
+              { step:1, title:'Google AI Studio 접속', link:'https://aistudio.google.com/apikey', linkText:'aistudio.google.com 바로가기', desc:'Google 계정으로 로그인 (YouTube API와 같은 계정 가능)' },
+              { step:2, title:'API 키 발급', desc:'"Create API key" 버튼 클릭 → 프로젝트 선택 → 키 복사' },
+            ].map(s => (
+              <div key={s.step} className="flex gap-3">
+                <span className="w-5 h-5 rounded-full bg-purple-400 text-black text-[10px] font-black flex items-center justify-center flex-shrink-0 mt-0.5">{s.step}</span>
+                <div className="flex-1">
+                  <p className="text-white font-bold text-xs mb-0.5">{s.title}</p>
+                  {s.link && <a href={s.link} target="_blank" rel="noopener" className="text-[10px] text-blue-400 underline hover:text-blue-300 block mb-1">🔗 {s.linkText}</a>}
+                  <p className="text-white/40 text-[10px] leading-relaxed">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+            <div className="pt-3 border-t border-white/10">
+              <p className="text-xs text-white/50 mb-2">발급받은 Gemini API 키 입력</p>
+              <input type="password" value={gmKey} onChange={e => setGmKey(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && save()}
+                placeholder="AIzaSy..."
+                className="w-full bg-white/5 border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/40"/>
+            </div>
+            {hasGeminiKey() && <button onClick={() => { clearGeminiKey(); setGmKey(''); }} className="text-xs text-red-400 hover:text-red-300">키 삭제</button>}
+          </>)}
+
         </div>
 
         <button onClick={save}
-          className={`w-full mt-5 py-3 rounded-xl text-sm font-black transition-all
-            ${saved ? 'bg-white/20 text-white' : 'bg-white text-black hover:bg-gray-100'}`}>
+          className={`w-full mt-5 py-3 rounded-xl text-sm font-black transition-all ${saved ? 'bg-white/20 text-white' : 'bg-white text-black hover:bg-gray-100'}`}>
           {saved ? '✓ 저장됨' : '저장'}
         </button>
       </motion.div>
@@ -136,14 +189,19 @@ function SatBadge({ sat, count }: { sat: string; count: number }) {
 
 // ── Title Card ────────────────────────────────────────────────────────────
 function TitleCard({ item, index }: { item: GeneratedTitle; index: number }) {
+  const isAI = item.verifyMethod === 'gemini';
   return (
     <motion.div initial={{ opacity:0, y:10 }} animate={{ opacity:1, y:0 }} transition={{ delay: index * 0.04 }}
-      className="bg-white/5 border border-white/10 rounded-xl p-4 hover:bg-white/8 hover:border-white/20 transition-all">
+      className={`border rounded-xl p-4 hover:bg-white/8 transition-all ${isAI ? 'bg-purple-500/5 border-purple-500/20 hover:border-purple-500/35' : 'bg-white/5 border-white/10 hover:border-white/20'}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
             <span className="text-base leading-none">{item.strategyIcon}</span>
             <span className="text-xs text-white/40">{item.strategy}</span>
+            {isAI
+              ? <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">🤖 AI · 광고주 친화적 ✅</span>
+              : <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/5 text-white/25 border border-white/10">📋 템플릿</span>
+            }
           </div>
           <p className="text-white font-bold text-sm leading-snug">{item.title}</p>
           <p className="text-white/35 text-xs mt-1.5 leading-relaxed">{item.reason}</p>
@@ -207,13 +265,24 @@ export default function Home() {
   }, []);
 
   // ── Step 4 ────────────────────────────────────────────────────────────
-  const handleGenerate = useCallback(() => {
+  const handleGenerate = useCallback(async () => {
     if (!angleResult) return;
-    const gapIds = angleResult.gaps.map(g => g.strategyId);
-    const r = generateTitles(selectedKw, gapIds);
-    setGenResult(r);
-    setTitles(r.titles);
-    setStep(4);
+    const gapAngles = angleResult.gaps;
+    if (hasGeminiKey()) {
+      setLoading(true); setLoadMsg('🤖 Gemini AI로 광고주 친화적 제목 생성 중...');
+      try {
+        const aiTitles = await generateWithGemini(selectedKw, gapAngles);
+        setTitles(aiTitles); setGenResult({ titles: aiTitles, totalGenerated: aiTitles.length, dedupRemoved: 0 });
+        setStep(4);
+      } catch(e) {
+        setError(`Gemini 오류: ${String(e)} → 템플릿으로 대체합니다`);
+        const r = generateTitles(selectedKw, gapAngles.map(g => g.strategyId));
+        setTitles(r.titles); setGenResult(r); setStep(4);
+      } finally { setLoading(false); setLoadMsg(''); }
+    } else {
+      const r = generateTitles(selectedKw, gapAngles.map(g => g.strategyId));
+      setGenResult(r); setTitles(r.titles); setStep(4);
+    }
   }, [angleResult, selectedKw]);
 
   // ── Copy All ──────────────────────────────────────────────────────────
@@ -226,6 +295,8 @@ export default function Home() {
 
   const gapAngles = angleResult?.gaps ?? [];
 
+  const geminiOk = hasGeminiKey();
+
   return (
     <div className="min-h-screen bg-black text-white">
       <AnimatePresence>
@@ -236,15 +307,13 @@ export default function Home() {
       <header className="border-b border-white/10 px-5 py-4 flex items-center justify-between">
         <div>
           <h1 className="text-base font-black text-white">🦕 디노 역벤치마킹 생성기</h1>
-          <p className="text-xs text-white/35 mt-0.5">뜨는 주제 → 공백 각도 → 유튜브 제목</p>
+          <p className="text-xs text-white/35 mt-0.5">뜨는 주제 → 공백 각도 → {geminiOk ? '🤖 AI 제목' : '📋 제목'}</p>
         </div>
         <button onClick={() => setModal(true)}
           className={`flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl font-bold transition-all border
-            ${apiOk
-              ? 'border-white/15 bg-white/5 text-white/50 hover:bg-white/10'
-              : 'border-white bg-white text-black hover:bg-gray-100'}`}>
+            ${apiOk ? 'border-white/15 bg-white/5 text-white/50 hover:bg-white/10' : 'border-white bg-white text-black hover:bg-gray-100'}`}>
           <Key size={11}/>
-          {apiOk ? 'API 키 설정됨 ✓' : 'API 키 등록'}
+          {apiOk ? `API ✓ ${geminiOk ? '· AI ✓' : '· AI 미등록'}` : 'API 키 등록'}
         </button>
       </header>
 
