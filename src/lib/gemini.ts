@@ -4,7 +4,7 @@
 import type { GeneratedTitle, VerifyStatus } from './index';
 
 const OR_BASE   = 'https://openrouter.ai/api/v1/chat/completions';
-const OR_MODEL  = 'google/gemini-2.5-flash-preview:thinking'; // Gemini 2.5 Flash (OR)
+const OR_MODEL  = 'google/gemini-2.5-flash'; // Gemini 2.5 Flash (OpenRouter)
 
 // ── Key Management ─────────────────────────────────────────────────────────
 export const getGeminiKey  = () => localStorage.getItem('openrouter_api_key') ?? '';
