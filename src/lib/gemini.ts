@@ -62,7 +62,7 @@ async function callOpenRouter(
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${key}`,
       'HTTP-Referer': window.location.origin,
-      'X-Title': '디노 역벤치마킹 생성기',
+      'X-Title': 'dino-reverse-benchmark',
     },
     body: JSON.stringify({
       model: OR_MODEL,
