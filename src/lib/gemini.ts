@@ -2,7 +2,7 @@
 
 import type { GeneratedTitle, VerifyStatus } from './index';
 
-const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
 
 // ── Key Management ─────────────────────────────────────────────────────────
 export const getGeminiKey  = () => localStorage.getItem('gemini_api_key') ?? '';
