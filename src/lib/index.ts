@@ -224,6 +224,99 @@ export function generateTitles(input: string, selectedStrategies: string[]): Gen
   return { titles, totalGenerated: filtered.length, dedupRemoved };
 }
 
+// ── Blog Title Templates (SEO 최적화 포맷) ───────────────────────────────
+function buildBlogTitlePool(input: string): Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] {
+  const cat = getCategory(input);
+  const words = input.replace(/[?!.,—·]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !STOP_WORDS.has(w));
+  const kw1 = words[0] ?? '이슈';
+  const kw2 = words[1] ?? kw1;
+
+  // 블로그 제목: 키워드 앞에 배치 + 정보성 포맷 + SEO 패턴
+  const templates = [
+    { strategy:'수혜자 시각', strategyIcon:'💰', reason:'수혜자 각도는 검색 경쟁 낮고 SEO 롱테일 키워드 독점 가능',
+      titles:[
+        `${kw1} 수혜국 완전 정리 — 타격 속에 조용히 성장한 나라들`,
+        `${kw1} 위기, 반사이익 본 업종 TOP5 총정리`,
+        `${kw1} 여파로 연봉 오른 직군은 어디? 데이터로 확인`,
+        `${kw2}에 베팅해 수익 낸 기관투자자 전략 분석`,
+      ]},
+    { strategy:'역사 비교', strategyIcon:'📜', reason:'역사 비교 글은 에버그린 콘텐츠 — 장기 유입 지속',
+      titles:[
+        `${kw1}과 1930년대 대공황의 유사점 — 역사가 반복되는가`,
+        `1970년대 ${kw2} 충격과 지금의 결정적 차이 비교 정리`,
+        `일본이 같은 위기에서 선택한 길 — 30년 후 결과는`,
+        `역사로 보는 ${kw1} — 과거 사례 3가지와 현재 전망`,
+      ]},
+    { strategy:'통념 뒤집기', strategyIcon:'🔄', reason:'반박·오해 교정 콘텐츠는 공유율 높고 체류시간 길어 SEO 유리',
+      titles:[
+        `${kw1}이 나쁘다는 오해 — 데이터로 반박하는 3가지 근거`,
+        `경제학자 90%가 ${kw1} 예측 틀린 이유 완전 분석`,
+        `${kw1} 막으려고 만든 정책이 오히려 키운 역사적 사례`,
+        `${kw2} 통계 제대로 읽는 법 — 방향 바꾸면 전혀 다른 해석`,
+      ]},
+    { strategy:'일상 연결', strategyIcon:'🏠', reason:'생활 밀착형 키워드는 검색량 많고 경쟁 낮은 롱테일 풍부',
+      titles:[
+        `${kw1}이 내 월급명세서에 미치는 영향 완전 정리`,
+        `${kw1} 이후 장바구니 물가 변화 순서 — 실생활 가이드`,
+        `${kw1} 뉴스 나올 때마다 아파트값이 움직이는 공식`,
+        `${kw2} 세대가 ${kw1}을 대비하는 방법 — 실전 가이드`,
+      ]},
+    { strategy:'메타 인식', strategyIcon:'🧠', reason:'메타 인식 콘텐츠는 전문성 어필 → 고가치 독자 유입',
+      titles:[
+        `${kw1} 예측이 매번 빗나가는 이유 — 구조적 분석`,
+        `언론이 ${kw1}을 보도하는 방식이 판단을 왜곡하는 메커니즘`,
+        `${kw1} 뉴스 볼수록 더 모르게 되는 확증 편향 이유`,
+        `${kw2} 분석가들이 낙관론 쓰는 경제적 이유 총정리`,
+      ]},
+    { strategy:'메커니즘 해부', strategyIcon:'⚙️', reason:'작동 원리 설명글은 저장·북마크율 높아 유입 지속',
+      titles:[
+        `${kw1} 정책이 실제로 확정되기까지 거치는 5단계`,
+        `${kw1} 시작되면 돈이 이동하는 경로 — 단계별 정리`,
+        `${kw1} 뒤에서 움직이는 숨은 주체들 완전 분석`,
+        `${kw2}이 실제 경제에 반영되기까지 걸리는 시간과 이유`,
+      ]},
+    { strategy:'제3자 시각', strategyIcon:'🌍', reason:'해외 반응 키워드는 한국어 블로그 희귀 → SEO 상위 독점 가능',
+      titles:[
+        `베트남·태국이 ${kw1}을 한국과 전혀 다르게 보는 이유`,
+        `독일·프랑스 언론이 ${kw1}을 설명하는 방식 — 비교 분석`,
+        `중동 산유국이 ${kw1} 앞에서 계산하는 것들`,
+        `브라질·멕시코가 ${kw2}에서 이득 보는 역설적 이유`,
+      ]},
+    { strategy:'역설·아이러니', strategyIcon:'🎭', reason:'역설 구조 제목은 클릭률 높아 SNS 유입 극대화',
+      titles:[
+        `${kw1}의 역설 — 싸우면서 서로 먹여 살리는 공생 구조`,
+        `${kw1} 잡으려다 오히려 키운 정책들 — 역효과 사례 정리`,
+        `${kw1}에서 이긴 나라가 더 빨리 몰락한 이유`,
+        `${kw1} 해결하려다 더 큰 문제 만든 역사 — 의도와 결과`,
+      ]},
+  ];
+
+  const pool: Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] = [];
+  for (const tmpl of templates) {
+    for (const title of tmpl.titles) {
+      pool.push({ title, strategy: tmpl.strategy, strategyIcon: tmpl.strategyIcon, category: cat, reason: tmpl.reason });
+    }
+  }
+  return pool;
+}
+
+export function generateBlogTitles(input: string, selectedStrategies: string[]): GenerateResult {
+  const pool = buildBlogTitlePool(input);
+  const filtered = selectedStrategies.length > 0
+    ? pool.filter(t => {
+        const found = STRATEGIES.find(s => s.name === t.strategy);
+        return found ? selectedStrategies.includes(found.id) : false;
+      })
+    : pool;
+
+  const deduped = deduplicateTitles(filtered);
+  const dedupRemoved = filtered.length - deduped.length;
+  const titles = deduped
+    .sort(() => Math.random() - 0.5)
+    .map((t, i) => ({ ...t, id: `tb-${Date.now()}-${i}`, verifyStatus: 'idle' as VerifyStatus }));
+  return { titles, totalGenerated: filtered.length, dedupRemoved };
+}
+
 // ── Bulk verify shim (실제 검증 로직은 verify.ts에 있음) ──────────────────
 export async function verifyTitlesInBatches(
   _titles: GeneratedTitle[],
