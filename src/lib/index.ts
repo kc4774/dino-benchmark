@@ -54,85 +54,142 @@ export function getCategory(input: string): string {
   return '경제일반';
 }
 
+// ── Internal Deduplication Helpers ───────────────────────────────────────
+const STOP_WORDS = new Set([
+  '이','가','은','는','을','를','에','의','도','와','과','로','으로','에서',
+  '부터','까지','이란','란','이다','다','가장','더','때','뒤','대한','위한',
+  '관한','같은','이런','저런','그','왜','어떻게','진짜','아무도','우리가',
+  '때문에','안','볼','번','왜냐면','한','하는','하는데','모두','매번','과연',
+  '얼마나','어느','아무','정말','직장인','내','나라','시각','이유','결말',
+  '패턴','역설','구조','영향','흐름','공식','메커니즘','신화','상식','분석',
+]);
+
+function extractKeySet(text: string): Set<string> {
+  return new Set(
+    text
+      .replace(/[?!.,—·\[\]()\-\:「」『』]/g, ' ')
+      .split(/\s+/)
+      .map(w => w.trim())
+      .filter(w => w.length >= 2 && !STOP_WORDS.has(w))
+  );
+}
+
+function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 && b.size === 0) return 1;
+  const intersection = [...a].filter(w => b.has(w)).length;
+  const union = new Set([...a, ...b]).size;
+  return union === 0 ? 0 : intersection / union;
+}
+
+/**
+ * 생성된 제목 배열에서 내부 중복(개념·단어 유사도 ≥ 0.45)을 제거.
+ * 같은 전략 내에서는 더 엄격하게(≥ 0.35) 적용.
+ */
+function deduplicateTitles(
+  titles: Omit<GeneratedTitle, 'id' | 'verifyStatus'>[]
+): Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] {
+  const kept: Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] = [];
+
+  for (const candidate of titles) {
+    const cWords = extractKeySet(candidate.title);
+    const isDuplicate = kept.some(existing => {
+      const eWords = extractKeySet(existing.title);
+      const sim = jaccardSimilarity(cWords, eWords);
+      // 같은 전략이면 더 엄격 (0.35), 다른 전략이면 느슨하게 (0.45)
+      const threshold = existing.strategy === candidate.strategy ? 0.35 : 0.45;
+      return sim >= threshold;
+    });
+    if (!isDuplicate) kept.push(candidate);
+  }
+  return kept;
+}
+
 // ── Title Generation ─────────────────────────────────────────────────────
 function buildTitlePool(input: string): Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] {
-  const pool: Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] = [];
   const cat = getCategory(input);
 
   // 핵심 명사 추출 (2글자 이상, 조사 제거)
-  const stopWords = new Set(['이','가','은','는','을','를','에','의','도','와','과','로','으로','에서','부터','까지','이란','란','이다','다','가장','더','때','뒤','대한','위한','관한','같은','이런','저런']);
-  const words = input.replace(/[?!.,—·]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !stopWords.has(w));
+  const words = input.replace(/[?!.,—·]/g, ' ').split(/\s+/).filter(w => w.length >= 2 && !STOP_WORDS.has(w));
   const kw1 = words[0] ?? '이슈';
   const kw2 = words[1] ?? kw1;
   const kw3 = words[2] ?? kw2;
 
+  // ── 전략별 4가지 각도: 모두 '다른 영상'이 될 수 있는 독립 콘셉트 ──────
   const templates = [
-    // 수혜자 시각
+    // 수혜자 시각: ①국가수혜 ②산업수혜 ③개인수혜 ④간접수혜 — 4가지 다른 단위
     { strategy:'수혜자 시각', strategyIcon:'💰', reason:'피해자 스토리 대신 숨은 수혜자 조명 → 새 시각으로 차별화',
       titles:[
-        `${kw1} 때 조용히 돈 번 나라들`,
-        `${kw1} 위기에서 오히려 급성장한 의외의 산업`,
-        `모두가 손해 볼 때 웃은 ${kw2} 수혜 기업 공통점`,
-        `${kw1} 피해국 말고 반사이익 본 나라 TOP5`,
+        `${kw1} 타격 받는 동안 조용히 성장한 나라들`,       // ① 국가 단위
+        `${kw1} 직격탄 맞는 업계 옆에서 웃는 의외의 업종`,  // ② 산업 단위
+        `${kw1} 여파로 오히려 연봉 오른 직군의 비밀`,        // ③ 개인/직군 단위
+        `${kw2}에 베팅해서 수익 낸 기관투자자 전략`,         // ④ 투자/자본 단위
       ]},
-    // 역사 비교
+
+    // 역사 비교: ①100년 전 ②50년 전 ③다른 나라 사례 ④비슷한 산업 사례
     { strategy:'역사 비교', strategyIcon:'📜', reason:'역사 비교는 교육적이고 검색 경쟁 낮음 → 유튜브 신규 주제',
       titles:[
-        `100년 전에도 ${kw1} 같은 일이 있었다 — 그때 결말은?`,
-        `역사가 반복된다: ${kw1}과 1930년대의 닮은꼴`,
-        `${kw1} 위기 때마다 등장하는 역사적 패턴 3가지`,
-        `과거 ${kw2} 위기, 어떻게 끝났는지 아무도 안 알려준다`,
+        `1930년대에도 ${kw1}이 있었다 — 그 뒤 10년의 기록`,   // ① 대공황 시대
+        `1970년대 ${kw2} 충격과 지금의 결정적 차이`,          // ② 오일쇼크 시대
+        `일본이 같은 상황에서 선택한 길, 30년 후 결과`,       // ③ 타국 사례
+        `반도체 전쟁도 이미 50년 전에 한 번 있었다`,          // ④ 유사 산업 역사
       ]},
-    // 통념 뒤집기
+
+    // 통념 뒤집기: ①상식 반박 ②전문가 오류 ③정책 역효과 ④통계 반전
     { strategy:'통념 뒤집기', strategyIcon:'🔄', reason:'통념 뒤집기는 클릭률 높고 논쟁 유발 → 알고리즘 유리',
       titles:[
-        `${kw1}이 나쁘다는 건 오해다 — 오히려 좋아지는 이유`,
-        `전문가들이 틀렸다: ${kw1}에 대한 3가지 잘못된 상식`,
-        `${kw2}이 ${kw3}를 해친다는 신화의 진실`,
-        `우리가 ${kw1}에 대해 잘못 알고 있는 것들`,
+        `${kw1}이 나쁘다고? 데이터가 정반대를 말한다`,        // ① 상식 반박
+        `경제학자 90%가 ${kw1} 예측 틀린 진짜 이유`,         // ② 전문가 오류 구조
+        `${kw1} 막으려고 만든 정책이 오히려 키운 역사`,       // ③ 정책 역효과
+        `${kw2} 통계, 읽는 방향 바꾸면 전혀 다른 해석이 나온다`, // ④ 통계 해석 반전
       ]},
-    // 일상 연결
+
+    // 일상 연결: ①월급/소득 ②소비/가격 ③자산/부동산 ④미래세대
     { strategy:'일상 연결', strategyIcon:'🏠', reason:'거시경제를 개인 생활로 연결하면 비전공자 시청자 대폭 확대',
       titles:[
-        `${kw1} 이슈가 내 월급에 미치는 진짜 영향`,
-        `${kw1} 때문에 편의점 가격이 오르는 메커니즘`,
-        `직장인이 ${kw1}에 대해 알아야 할 딱 3가지`,
-        `내 통장 잔고와 ${kw2}의 숨겨진 연결고리`,
+        `${kw1}이 내 월급명세서에 어디 숨어 있나`,             // ① 소득 연결
+        `${kw1} 이후 장바구니 물가가 바뀌는 순서`,            // ② 소비 가격 연결
+        `${kw1} 뉴스 나올 때마다 아파트값이 움직이는 공식`,   // ③ 자산 연결
+        `${kw2} 세대는 ${kw1}을 어떻게 맞이하게 되나`,       // ④ 미래세대 연결
       ]},
-    // 메타 인식
+
+    // 메타 인식: ①예측 실패 구조 ②미디어 프레이밍 ③인지 편향 ④전문가 인센티브
     { strategy:'메타 인식', strategyIcon:'🧠', reason:'메타 인식 콘텐츠는 구독자 충성도 높이는 독창적 포지셔닝',
       titles:[
-        `${kw1} 전망이 매번 틀리는 수학적 이유`,
-        `왜 경제학자들은 ${kw1}을 예측 못 했나`,
-        `${kw1} 뉴스가 쏟아질수록 판단이 흐려지는 이유`,
-        `${kw1} 분석이 넘칠수록 더 모르게 되는 역설`,
+        `${kw1} 예측이 매번 빗나가는 수학적 이유`,             // ① 예측 실패 구조
+        `언론이 ${kw1}을 보도하는 방식이 판단을 왜곡한다`,    // ② 미디어 프레이밍
+        `${kw1} 뉴스 볼수록 더 모르게 되는 확증 편향 메커니즘`, // ③ 인지 편향
+        `${kw2} 분석가들이 낙관론 쓰는 경제적 이유`,          // ④ 전문가 인센티브
       ]},
-    // 메커니즘 해부
+
+    // 메커니즘 해부: ①결정 과정 ②돈의 흐름 ③숨은 행위자 ④타임라인
     { strategy:'메커니즘 해부', strategyIcon:'⚙️', reason:'메커니즘 해부는 교육적 가치 높아 저장·공유율 높음',
       titles:[
-        `${kw1}이 작동하는 실제 메커니즘, 교과서엔 없는`,
-        `${kw1} 결정이 내려지는 회의실에서 벌어지는 일`,
-        `숫자로 보는 ${kw1} 구조 — 아무도 안 알려준 공식`,
-        `${kw1} 뒤에 숨어있는 진짜 돈의 흐름`,
+        `${kw1} 정책이 확정되기까지 거치는 5단계`,             // ① 결정 과정
+        `${kw1} 시작되면 돈이 이동하는 경로 지도`,             // ② 돈의 흐름
+        `${kw1} 뒤에서 실제로 움직이는 숨은 주체들`,          // ③ 숨은 행위자
+        `${kw2}이 현실 경제에 닿기까지 걸리는 시간`,          // ④ 시간 지연 메커니즘
       ]},
-    // 제3자 시각
+
+    // 제3자 시각: ①동남아 ②유럽 ③중동 ④남미
     { strategy:'제3자 시각', strategyIcon:'🌍', reason:'제3자 시각은 국내 유튜브에 거의 없는 희귀 포지션 → 알고리즘 독점',
       titles:[
-        `${kw1}을 한국이 아닌 베트남이 보는 시각`,
-        `유럽에서 바라본 ${kw1} — 왜 반응이 다를까`,
-        `${kw1} 싸움에서 제일 웃는 제3국은 어디인가`,
-        `한국 언론이 안 보여주는 ${kw1}의 다른 면`,
+        `베트남·태국이 ${kw1}을 한국과 전혀 다르게 보는 이유`,  // ① 동남아 시각
+        `독일·프랑스 언론이 ${kw1}을 설명하는 방식`,           // ② 유럽 시각
+        `중동 산유국은 ${kw1} 앞에서 무엇을 계산하나`,         // ③ 중동 시각
+        `브라질·멕시코가 ${kw2}에 웃는 역설적 이유`,           // ④ 남미 시각
       ]},
-    // 역설·아이러니
+
+    // 역설·아이러니: ①갈등 속 공생 ②제도의 역설 ③승자의 덫 ④의도와 결과 역전
     { strategy:'역설·아이러니', strategyIcon:'🎭', reason:'역설 구조는 호기심 자극 → 완시청률 높고 댓글 유발',
       titles:[
-        `싸우면서 협력하는 ${kw1}의 아이러니 구조`,
-        `${kw1}을 막겠다고 만든 제도가 ${kw2}를 키웠다`,
-        `규제할수록 커지는 ${kw1} — 역설의 경제학`,
-        `${kw1} 반대하면서 오히려 키우는 정책들`,
+        `싸우는 척 서로 먹여 살리는 ${kw1}의 공생 구조`,       // ① 갈등 속 공생
+        `${kw1} 잡으려고 만든 규제가 ${kw2}를 키운 역사`,     // ② 제도의 역설
+        `${kw1}에서 이긴 나라가 더 빨리 몰락한 이유`,          // ③ 승자의 덫
+        `${kw1} 해결하려다 더 큰 문제 만든 정책 사례`,         // ④ 의도-결과 역전
       ]},
   ];
 
+  const pool: Omit<GeneratedTitle, 'id' | 'verifyStatus'>[] = [];
   for (const tmpl of templates) {
     for (const title of tmpl.titles) {
       pool.push({ title, strategy: tmpl.strategy, strategyIcon: tmpl.strategyIcon, category: cat, reason: tmpl.reason });
@@ -141,7 +198,13 @@ function buildTitlePool(input: string): Omit<GeneratedTitle, 'id' | 'verifyStatu
   return pool;
 }
 
-export function generateTitles(input: string, selectedStrategies: string[]): GeneratedTitle[] {
+export interface GenerateResult {
+  titles: GeneratedTitle[];
+  totalGenerated: number;   // 템플릿에서 뽑은 원본 수
+  dedupRemoved: number;     // 내부 중복으로 제거된 수
+}
+
+export function generateTitles(input: string, selectedStrategies: string[]): GenerateResult {
   const pool = buildTitlePool(input);
   const filtered = selectedStrategies.length > 0
     ? pool.filter(t => {
@@ -150,9 +213,15 @@ export function generateTitles(input: string, selectedStrategies: string[]): Gen
       })
     : pool;
 
-  return filtered
+  // 내부 유사도 검사로 중복 제거
+  const deduped = deduplicateTitles(filtered);
+  const dedupRemoved = filtered.length - deduped.length;
+
+  const titles = deduped
     .sort(() => Math.random() - 0.5)
     .map((t, i) => ({ ...t, id: `t-${Date.now()}-${i}`, verifyStatus: 'idle' as VerifyStatus }));
+
+  return { titles, totalGenerated: filtered.length, dedupRemoved };
 }
 
 // ── Bulk verify shim (실제 검증 로직은 verify.ts에 있음) ──────────────────

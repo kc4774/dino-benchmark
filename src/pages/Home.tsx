@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import {
   STRATEGIES, SAMPLE_TITLES, generateTitles,
-  type GeneratedTitle, type Strategy, type VerifyStatus,
+  type GeneratedTitle, type Strategy, type VerifyStatus, type GenerateResult,
 } from '@/lib/index';
 import {
   verifyTitleOnYouTube, getStoredApiKey, saveApiKey, clearApiKey,
@@ -292,13 +292,20 @@ export default function Home() {
   const [showModal, setShowModal] = useState(false);
   const [, forceUpdate] = useState(0);
   const verifyStarted = useRef(false);
+  const [genResult, setGenResult] = useState<GenerateResult | null>(null);
 
   const toggleStrat = (id: string) => setSel(p => p.includes(id) ? p.filter(s=>s!==id) : [...p,id]);
 
   const handleGenerate = useCallback(() => {
     if (!input.trim()) return;
     setGen(true); setGenerated(false); setVer(false); verifyStarted.current = false;
-    setTimeout(() => { setTitles(generateTitles(input, selStrats)); setGen(false); setGenerated(true); }, 600);
+    setTimeout(() => {
+      const result = generateTitles(input, selStrats);
+      setGenResult(result);
+      setTitles(result.titles);
+      setGen(false);
+      setGenerated(true);
+    }, 600);
   }, [input, selStrats]);
 
   const handleVerify = useCallback(async () => {
@@ -419,6 +426,12 @@ export default function Home() {
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-bold text-white">🎯 생성된 제목</span>
                   <span className="text-xs bg-white text-black px-2 py-0.5 rounded-full font-bold">{titles.length}개</span>
+                  {genResult && genResult.dedupRemoved > 0 && (
+                    <span className="text-xs bg-yellow-400/20 text-yellow-300 px-2 py-0.5 rounded-full border border-yellow-400/40"
+                      title={`템플릿 ${genResult.totalGenerated}개 중 유사 제목 ${genResult.dedupRemoved}개 자동 제거됨`}>
+                      🔍 유사 {genResult.dedupRemoved}개 제거
+                    </span>
+                  )}
                   {verifyStarted.current && uniqueOnly.length > 0 && (
                     <span className="text-xs bg-white/15 text-white px-2 py-0.5 rounded-full border border-white/25">✅ 독창 {uniqueOnly.length}개</span>
                   )}
